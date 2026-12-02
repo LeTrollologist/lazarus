@@ -2,7 +2,19 @@ import state from './state';
 import dLog from '../utilities/debugLog';
 import superagent, {Response} from 'superagent';
 import messages from './messages';
+import database from './database';
 import {NationAPICall} from '../interfaces/types';
+
+interface GraphQLNation {
+  id: string;
+  nation_name: string;
+  leader_name: string;
+  alliance_id: string | number;
+  alliance_position: string | number;
+  score: number;
+  vacation_mode_turns: number;
+  date: string;
+}
 
 /**
  * Searches for new nations
@@ -10,70 +22,92 @@ import {NationAPICall} from '../interfaces/types';
  */
 class NationSearchService {
   /**
-   * Finds new nations
+   * Finds new nations via the Politics and War v3 GraphQL API
    */
   async findNewNations() {
     dLog(`Bar 3 is currently ${state.isApplicationOn ? 'on' : 'off'}`);
     if (!state.isApplicationOn) return;
 
-    // Get the current date and adjust to match GMT timezone
-    const now = new Date();
-    const minutesOffset = now.getTimezoneOffset();
-    now.setTime(now.getTime() + (minutesOffset * 60 * 1000));
+    const todayUTC = new Date().toISOString().slice(0, 10);
 
-    const year = now.getFullYear();
+    const query = `{
+      nations(first: 50, max_score: 50, alliance_id: [0], vmode: false) {
+        data {
+          id
+          nation_name
+          leader_name
+          alliance_id
+          alliance_position
+          score
+          vacation_mode_turns
+          date
+        }
+      }
+    }`;
 
-    let month: number | string = now.getMonth() + 1;
-    if (month < 10) {
-      month = '0'+month.toString();
-    }
-
-    let day: number | string = now.getDate();
-    if (day < 10) {
-      day = '0'+day.toString();
-    }
-
-    const nationsRequest: Response | void = await superagent.get(`https://politicsandwar.com/api/v2/nations/${state.config.apiKey}/&max_score=50&alliance_position=0&date_created=${year}${month}${day}`)
+    const nationsRequest: Response | void = await superagent
+        .post(`https://api.politicsandwar.com/graphql?api_key=${encodeURIComponent(state.config.apiKey)}`)
+        .send({query})
         .accept('json')
-        .then()
         .catch((e) => {
           console.error('Cannot get nations!', e);
         });
 
     if (!nationsRequest) return;
-    const apiCall: NationAPICall.RootObject = nationsRequest.body;
 
-    if (!apiCall.api_request.success) {
-      if (apiCall.api_request.error_msg == 'No results to display.') {
-        dLog('No new nations created today.');
-        return;
-      }
-      console.error('Can\'t get nations! Check your config.');
+    const body = nationsRequest.body;
+    if (body.errors || !body.data || !body.data.nations || !Array.isArray(body.data.nations.data)) {
+      console.error('Can\'t get nations! Check your config.', body.errors || '');
       dLog('API returned unsuccessful whilst getting nations.');
       return;
     }
 
-    dLog(`API returned ${apiCall.data.length} new nations for processing`);
+    const rawNations: GraphQLNation[] = body.data.nations.data;
+    const newNations: NationAPICall.Nation[] = rawNations
+        .filter((n) => {
+          const isUnaligned = Number(n.alliance_id) === 0;
+          const notInVMode = n.vacation_mode_turns === 0;
+          const createdToday = typeof n.date === 'string' && n.date.startsWith(todayUTC);
+          return isUnaligned && notInVMode && createdToday;
+        })
+        .map((n) => ({
+          nation_id: Number(n.id),
+          nation: n.nation_name,
+          leader: n.leader_name,
+          alliance_id: Number(n.alliance_id),
+          alliance_position: Number(n.alliance_position) || 0,
+          score: n.score,
+          v_mode: n.vacation_mode_turns > 0,
+          v_mode_turns: n.vacation_mode_turns,
+          founded: n.date,
+        } as NationAPICall.Nation));
 
-    state.updateCurrentAPIDetails(
-        apiCall.api_request.api_key_details.daily_requests_maximum,
-        apiCall.api_request.api_key_details.daily_requests_used);
-
-    dLog('Updated API requests used and max');
-    dLog(`Nation ID Cache is storing ${state.nationIDCache.length} nation IDs`);
-
-    if (state.nationIDCache.length == 0) {
-      state.updateNationIDCache(apiCall.data);
+    if (newNations.length === 0) {
+      dLog('No new unaligned nations created today.');
       return;
     }
 
-    let nation;
-    for (nation of apiCall.data) {
+    dLog(`API returned ${newNations.length} new unaligned nations for processing`);
+    dLog(`Nation ID Cache is storing ${state.nationIDCache.length} nation IDs`);
+
+    if (state.nationIDCache.length === 0) {
+      state.updateNationIDCache(newNations);
+      return;
+    }
+
+    for (const nation of newNations) {
       if (state.nationIDCache.includes(nation.nation_id)) continue;
+
+      const messagedRecently = await database.wasNationMessagedRecently(nation.nation_id).catch(() => false);
+      if (messagedRecently) {
+        dLog(`Skipping ${nation.nation} (${nation.nation_id}): messaged within the last 60 hours.`);
+        continue;
+      }
+
       messages.addNationToQueue(nation);
     }
 
-    state.updateNationIDCache(apiCall.data);
+    state.updateNationIDCache(newNations);
   }
 }
 

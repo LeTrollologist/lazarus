@@ -5,6 +5,7 @@ import dLog from '../utilities/debugLog';
 import {parse} from 'node-html-parser';
 import analytics from './analytics';
 import debugLog from '../utilities/debugLog';
+import database from './database';
 
 /**
  * Sends, stores, and queues messages.
@@ -36,6 +37,25 @@ class Messages {
   public async sendMessage(nation: NationAPICall.Nation | { nation_id: number; nation: string; leader: string; }) {
     const config = configHandler.config;
 
+    if ('alliance_id' in nation && Number(nation.alliance_id) !== 0) {
+      dLog(`Skipping ${nation.nation} (${nation.nation_id}): nation is in an alliance.`);
+      const blocked = new Message();
+      blocked.nation = nation;
+      blocked.successful = false;
+      blocked.error = 'Cannot send automated recruitment message to a nation in an alliance.';
+      return blocked;
+    }
+
+    const messagedRecently = await database.wasNationMessagedRecently(nation.nation_id).catch(() => false);
+    if (messagedRecently) {
+      dLog(`Skipping ${nation.nation} (${nation.nation_id}): messaged within the last 60 hours.`);
+      const blocked = new Message();
+      blocked.nation = nation;
+      blocked.successful = false;
+      blocked.error = 'Nation was already messaged within the 60-hour cooldown.';
+      return blocked;
+    }
+
     dLog(`sending message to ${nation.nation}`);
 
     let messageHTML = this.customizeMessage(config.messageHTML, nation);
@@ -66,7 +86,7 @@ class Messages {
 
     let error = '';
 
-    const res = await SuperAgent.post('https://politicsandwar.com/api/send-message')
+    const res = await SuperAgent.post('https://politicsandwar.com/api/send-message/')
         .set('Content-Type', 'xxx-application/x-www-form-urlencoded')
         .accept('json')
         .type('form')
@@ -102,6 +122,9 @@ class Messages {
     }
 
     thisMessage.successful = true;
+    await database.recordMessagedNation(nation.nation_id).catch((e) => {
+      dLog(`Failed to record recruitment history for ${nation.nation_id}: ${e}`);
+    });
 
     console.log(`Sent message to ${nation.nation}.`);
 
@@ -177,6 +200,8 @@ class Messages {
       if (this.queuedNations[i].timeQueued + configHandler.config.queueTime < Date.now()) {
         await this.sendMessage(Object.assign({}, this.queuedNations[i].nation));
         usedNationIndexes.push(i);
+        // Delay between messages to respect Politics and War API rate limits
+        await new Promise((resolve) => setTimeout(resolve, 1500));
       }
     }
 
