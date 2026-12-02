@@ -1,4 +1,4 @@
-﻿# LAZARUS
+# LAZARUS
 
 **The Cerberus Network recruitment relay for Politics & War.**
 
@@ -50,6 +50,10 @@ the **Cerberus** alliance from *Mass Effect 2*.
 | First activation | Sent log |
 | --- | --- |
 | ![First activation](docs/screens/setup.jpg) | ![Sent log](docs/screens/transmissions.jpg) |
+
+| Settings | Mobile console |
+| --- | --- |
+| ![Settings](docs/screens/settings.jpg) | ![Mobile console](docs/screens/mobile.jpg) |
 
 The dashboard is deliberately framework-free: `public/index.html`,
 `public/app.css`, and `public/app.js`, served by the same Express process.
