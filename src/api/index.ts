@@ -167,7 +167,7 @@ export function createApp(): express.Express {
 
   // ------------------------------------------------------------ static shell
 
-  app.use(express.static(publicDir(), {index: false, maxAge: '1h'}));
+  app.use(express.static(publicDir(), {index: false}));
 
   app.use((req, res, next) => {
     if (req.method !== 'GET' || req.path.startsWith('/api/') || req.path.startsWith('/t/')) {

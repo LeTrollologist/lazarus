@@ -217,7 +217,7 @@ repair and the rebrand:
 - **The API key is never returned** â€” the dashboard only receives a mask.
 - **Dependencies and toolchain are current**: Express 4.21, TypeScript 5.7,
   Node 20 target, `pkg`/Node 12 packaging removed, Docker added.
-- **Tests and lint**: 35 tests across the relay, config, database, and HTTP
+- **Tests and lint**: 36 tests across the relay, config, database, and HTTP
   surface; ESLint configured for TypeScript.
 
 ## Development

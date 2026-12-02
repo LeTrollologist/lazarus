@@ -215,7 +215,9 @@ export function parseGameDate(value: string): number | null {
 
   const trimmed = value.trim();
   const bare = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?(\.\d+)?$/.test(trimmed);
-  const normalized = bare ? `${trimmed.replace(' ', 'T')}Z` : trimmed;
+  const withZone = bare ? `${trimmed.replace(' ', 'T')}Z` : trimmed;
+  // Date.parse only guarantees millisecond precision; trim any longer fraction.
+  const normalized = withZone.replace(/(\.\d{3})\d+(?=Z|[+-]\d{2}:?\d{2}|$)/, '$1');
 
   const parsed = Date.parse(normalized);
   return Number.isNaN(parsed) ? null : parsed;

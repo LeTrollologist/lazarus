@@ -23,6 +23,10 @@ function nation(overrides: Record<string, unknown> = {}) {
 test('parseGameDate treats bare game timestamps as UTC', () => {
   assert.equal(parseGameDate('2026-12-02 09:30:00'), Date.parse('2026-12-02T09:30:00Z'));
   assert.equal(parseGameDate('2026-12-02T09:30:00Z'), Date.parse('2026-12-02T09:30:00Z'));
+  assert.equal(
+      parseGameDate('2026-12-02T09:30:00.123456Z'),
+      Date.parse('2026-12-02T09:30:00.123Z'),
+  );
   assert.equal(parseGameDate(''), null);
   assert.equal(parseGameDate('not a date'), null);
 });
