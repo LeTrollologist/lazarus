@@ -1,74 +1,269 @@
-<div align="center">
+﻿# LAZARUS
 
-<!-- Custom Bar 3 SVG Banner -->
-<svg width="100%" height="140" viewBox="0 0 800 140" xmlns="http://www.w3.org/2000/svg">
-  <defs>
-    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#0f172a"/>
-      <stop offset="50%" stop-color="#1e293b"/>
-      <stop offset="100%" stop-color="#0f172a"/>
-    </linearGradient>
-    <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#f59e0b"/>
-      <stop offset="100%" stop-color="#fbbf24"/>
-    </linearGradient>
-  </defs>
-  <rect width="800" height="140" rx="12" fill="url(#bgGrad)" stroke="#334155" stroke-width="1.5"/>
-  <rect x="24" y="24" width="6" height="92" rx="3" fill="url(#goldGrad)"/>
-  <text x="50" y="68" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="38" font-weight="800" fill="#f8fafc" letter-spacing="1">BAR 3</text>
-  <text x="50" y="98" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="16" font-weight="400" fill="#94a3b8">Automated Alliance Recruitment Server for Politics &amp; War</text>
-  <circle cx="730" cy="70" r="28" fill="none" stroke="url(#goldGrad)" stroke-width="2.5" opacity="0.85"/>
-  <path d="M718 70 L726 78 L744 60" fill="none" stroke="#fbbf24" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-</svg>
+**The Cerberus Network recruitment relay for Politics & War.**
 
-<br/>
+![Lazarus â€” Cerberus Network recruitment relay](docs/banner.png)
 
-<!-- Badges / Buttons -->
-[![TypeScript](https://img.shields.io/badge/TypeScript-4.1+-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![Node.js](https://img.shields.io/badge/Node.js-12+-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)](https://nodejs.org/)
-[![P&W API v3](https://img.shields.io/badge/P%26W_API-v3_GraphQL-F59E0B?style=for-the-badge&logo=graphql&logoColor=white)](https://api.politicsandwar.com/graphql-playground)
-[![License: MIT](https://img.shields.io/badge/License-MIT-64748B?style=for-the-badge)](LICENSE)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Node.js](https://img.shields.io/badge/Node.js-20+-339933?style=flat-square&logo=nodedotjs&logoColor=white)](https://nodejs.org/)
+[![P&W API v3](https://img.shields.io/badge/Politics%20%26%20War-API%20v3-FF6B1A?style=flat-square)](https://api.politicsandwar.com/graphql-playground)
+[![License: MIT](https://img.shields.io/badge/License-MIT-828891?style=flat-square)](LICENSE)
 
-[![GitHub Repo](https://img.shields.io/badge/GitHub-bar3--server-181717?style=flat-square&logo=github)](https://github.com/LeTrollologist/bar3-server)
-[![Website](https://img.shields.io/badge/Docs-bar3.bsnk.dev-0F172A?style=flat-square&logo=googlechrome&logoColor=white)](https://bar3.bsnk.dev)
+> *Every Network begins with a wreck. The Lazarus Project rebuilds it.*
+>
+> Lazarus is named for the programme that rebuilt the Normandy and its commander.
+> A recruitment relay does the same job for a young alliance: it finds the new
+> nations worth rebuilding around, opens a file on each one, and sends the brief.
 
-</div>
+**Lazarus** is a self-hosted recruitment relay for the browser game
+**Politics & War**. It watches the P&W v3 GraphQL feed for newly founded,
+unaligned nations and sends them a personalised recruitment message on your
+alliance's behalf â€” inside the game's automation rules.
 
----
+It is a full rebuild of the abandoned **Bar 3** server, renamed and re-themed for
+the **Cerberus** alliance from *Mass Effect 2*.
 
-## Overview
+![Relay console](docs/screens/console.jpg)
 
-**Bar 3** is an automated recruitment server for the browser-based geopolitics game **Politics and War**. It monitors newly founded, unaligned nations via the Politics and War v3 GraphQL API and sends customized recruitment messages on your alliance's behalf.
+## What it does
 
-## Game & API Rule Compliance
+- **Sweeps the nation feed** every few minutes for nations founded in the last
+  24 hours, at or below score 50, unaligned, and not on vacation.
+- **Queues them** for a configurable window (default 5 minutes) before sending,
+  so a brand-new player is not hit within seconds of founding.
+- **Sends one message at a time**, 1.5 seconds apart, with a persisted
+  **60-hour per-nation cooldown** â€” the same nation is never messaged twice
+  inside the window, even across restarts.
+- **Composes in lore**: subject and HTML body with `\(nation)`, `\(leader)`,
+  `\(alliance)`, and `\(alliance_url)` tokens, a live preview, and a test send.
+- **Tracks opens and clicks locally** â€” your own pixel and redirect, no third
+  party. Campaigns roll up sends, opens, clicks, and rates.
+- **Stays out of the way**: one binary-style Node process, one dashboard, one
+  SQLite-free data directory (`config.json`, `state.json`, NeDB files).
 
-Bar 3 is configured to stay compliant with Politics and War's API and in-game automated recruitment rules:
+## Screens
 
-- **API v3 GraphQL:** Queries `https://api.politicsandwar.com/graphql` for newly created nations (score $\le 50$, not in vacation mode).
-- **Unaligned Nations Only:** Strictly filters and verifies `alliance_id === 0` before queuing or sending any automated recruitment message.
-- **60-Hour Per-Player Cooldown:** Persists sent nation IDs and timestamps in a local NeDB datastore (`recruitment_history.db`) so the same nation is never messaged more than once every 60 hours, even across server restarts.
-- **Rate-Limit Protection:** Enforces a 1.5-second delay between queued `send-message` API calls.
+| Composer | Telemetry |
+| --- | --- |
+| ![Composer](docs/screens/composer.jpg) | ![Telemetry](docs/screens/telemetry.jpg) |
 
-## Running from Source
+| First activation | Sent log |
+| --- | --- |
+| ![First activation](docs/screens/setup.jpg) | ![Sent log](docs/screens/transmissions.jpg) |
 
-Requires **Node.js** and **npm**.
+The dashboard is deliberately framework-free: `public/index.html`,
+`public/app.css`, and `public/app.js`, served by the same Express process.
+No frontend build step, no CDN, no external fonts.
+
+## Quick start
+
+Requires **Node.js 20+**.
+
+```bash
+git clone https://github.com/LeTrollologist/lazarus.git
+cd lazarus
+npm install
+npm start
+```
+
+`npm start` compiles the TypeScript and serves the dashboard at
+<http://localhost:8055>.
+
+On first run, the activation panel asks for:
+
+1. **API key** â€” P&W â†’ Account â†’ API Key. Use a read-only key if you can; the
+   only write Lazarus performs is `/api/send-message`.
+2. **Alliance name / ID** â€” used for the `\(alliance)` and `\(alliance_url)`
+   tokens.
+3. **Public base URL** â€” optional, and only needed for open/click telemetry.
+
+Then switch the relay **ON**. The first sweep starts ten seconds later.
+
+### CLI flags
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--port`, `-p` | `8055` | Dashboard port |
+| `--host`, `-H` | `127.0.0.1` | Bind interface; use `0.0.0.0` for LAN access |
+| `--workingdir`, `-w` | current directory | Where `config.json`, `state.json`, and the databases live |
+| `--debug`, `-d` | `false` | Verbose logs; also suppresses browser auto-open |
+| `--headless`, `-n` | `false` | Do not open a browser |
+| `--help` | â€” | Generated help |
+
+### Docker
+
+```bash
+docker compose up -d --build
+```
+
+The compose file publishes `8055`, keeps state in `./data`, binds `0.0.0.0`
+inside the container, and starts headless. Put TLS in front of it if it is
+reachable from the internet.
+
+## How a sweep works
+
+```text
+                    â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”
+  every 3 minutes   â”‚  P&W v3 GraphQL             â”‚
+  â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â–¶â”‚  nations(first: 100,        â”‚
+                    â”‚    max_score: 50,           â”‚
+                    â”‚    vmode: false,            â”‚
+                    â”‚    orderBy: DATE DESC)      â”‚
+                    â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
+                                   â”‚
+                     filter: unaligned Â· vmode 0 Â·
+                     score â‰¤ 50 Â· founded < 24h
+                                   â”‚
+                    â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â–¼â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”
+                    â”‚  queue (default 5 min)      â”‚
+                    â”‚  dedupe by nation id        â”‚
+                    â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
+                                   â”‚  one every 1.5 s
+                    â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â–¼â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”
+                    â”‚  60 h cooldown ledger       â”‚
+                    â”‚  POST /api/send-message/    â”‚
+                    â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
+                                   â”‚
+              optional local telemetry: pixel + link redirect
+```
+
+## Configuration
+
+Everything is saved to `config.json` in the working directory:
+
+| Key | Default | Notes |
+| --- | --- | --- |
+| `apiKey` | â€” | Stored locally; never returned by the API (only a mask) |
+| `allianceName` | `Cerberus` | Powers `\(alliance)` |
+| `allianceId` | â€” | Powers `\(alliance_url)` |
+| `publicBaseUrl` | â€” | Origin for tracking links; blank disables them |
+| `messageSubject` | Cerberus subject | Tokens supported |
+| `messageHTML` | Cerberus message | Tokens supported |
+| `analyticsEnabled` | `false` | Local open/click tracking |
+| `updatePeriodMilliseconds` | `180000` | Sweep cadence, clamped to 1â€“60 min |
+| `queueTime` | `300000` | Queue window, clamped to 1â€“60 min |
+
+The `state.json` file holds only the relay on/off switch.
+
+## HTTP API
+
+| Method | Route | Purpose |
+| --- | --- | --- |
+| `GET` | `/healthz` | Liveness and version |
+| `GET` | `/api/appData` | Dashboard snapshot: state, queue, sends, quota |
+| `GET` | `/api/config` | Config with the API key redacted |
+| `POST` | `/api/config` | Validate and save config (omit `apiKey` to keep it) |
+| `POST` | `/api/setApplicationState` | `{applicationOn: boolean}` |
+| `POST` | `/api/sweep` | Force a sweep now |
+| `POST` | `/api/sendMessage` | `{nationID, nationName, leaderName}` test send |
+| `POST` | `/api/queue/clear` | Drop the in-memory queue |
+| `GET` | `/api/campaigns` | Campaigns with opens, clicks, and rates |
+| `POST` | `/api/campaigns` | `{name}` create a campaign |
+| `GET` | `/t/p/:id.gif` | 1Ã—1 tracking pixel |
+| `GET` | `/t/l/:id` | Click redirect |
+
+## Privacy
+
+Bar 3 posted tracking pixels and short links to `t.bsnk.dev`, which meant a
+third party saw every recipient's IP and every click. Lazarus renders those
+endpoints itself:
+
+- The pixel is served by your instance.
+- The redirect is served by your instance.
+- Nothing is sent anywhere except `api.politicsandwar.com`.
+- Telemetry is off by default and requires an explicitly configured,
+  internet-reachable base URL.
+
+## Politics & War rules
+
+Lazarus is built to stay inside the game's automated-recruitment rules:
+
+- **Unaligned only** â€” `alliance_id` is `null`/`0` before a nation is queued,
+  and checked again immediately before sending.
+- **New nations only** â€” founded within the last 24 hours and score â‰¤ 50.
+- **60-hour cooldown** â€” persisted per nation id in `recruitment_history.db`.
+- **One message per 1.5 seconds** â€” the queue serialises sends.
+- **No mass DMs, no scraping** â€” one in-game message per nation, no repeat.
+
+Politics & War may change its API or rules. You are responsible for how your key
+is used.
+
+## What changed from Bar 3
+
+This repository started as `LeTrollologist/bar3-server`, itself a copy of
+`bsnk-dev/bar3-server` (MIT, last release 1.1.1, 2022). The upstream server did
+not run as shipped and its dashboard was not in the repository. Lazarus is the
+repair and the rebrand:
+
+- **The dashboard exists.** `public/` was gitignored upstream, so the server
+  served a missing `index.html`. Lazarus ships a complete, themed dashboard and
+  stops ignoring it.
+- **The v3 sweep works.** The previous migration asked GraphQL for
+  `vacation_mode_turns`, which is not a field on `Nation` (`vmode` is). Every
+  sweep failed before it could queue a nation. The query now uses the real
+  schema, orders by `DATE DESC`, pages only while results are still inside the
+  24-hour window, and reads rate-limit headers.
+- **Telemetry is local.** The `t.bsnk.dev` dependency is gone.
+- **`getAllCampaigns()` no longer calls a method NeDB does not have.**
+- **Databases honour `--workingdir`.** They used to open in `process.cwd()`
+  regardless of the flag.
+- **Configs merge over defaults**, so an older or partial `config.json` no
+  longer produces `undefined` fields.
+- **Startup order is explicit**, so the first sweep uses the saved interval.
+- **The API key is never returned** â€” the dashboard only receives a mask.
+- **Dependencies and toolchain are current**: Express 4.21, TypeScript 5.7,
+  Node 20 target, `pkg`/Node 12 packaging removed, Docker added.
+- **Tests and lint**: 35 tests across the relay, config, database, and HTTP
+  surface; ESLint configured for TypeScript.
+
+## Development
 
 ```bash
 npm install
-npm run build
-npm run start
+npm run dev      # tsx watch, opens http://localhost:8055
+npm run build    # tsc -> build/
+npm test         # node:test via tsx
+npm run lint
+npm run assets   # regenerate brand PNGs from assets/brand (needs Pillow)
 ```
 
-## CLI Flags
+Architecture:
 
-| Flag | Description | Default |
-| :--- | :--- | :--- |
-| `--help` | View generated flag help | — |
-| `--debug` | Enable verbose debugging logs | `false` |
-| `--headless` | Run without automatically opening the browser | `false` |
-| `--port [port]` | Run the server on a custom port | `8055` |
-| `--workingdir [path]` | Change the directory where Bar 3 stores config and database files | Current directory |
+```text
+src/
+  index.ts              process wiring: args, state, DB, HTTP, scheduler
+  brand.ts              product identity in one place
+  config/defaults.ts    default config, message, cooldown
+  interfaces/           domain + campaign types
+  services/
+    state.ts            config, switches, quota, warnings
+    database.ts         NeDB campaigns + cooldown ledger
+    analytics.ts        local pixel/link instrumentation
+    messages.ts         compose, guard, send, queue, retry
+    nationSearch.ts     v3 GraphQL sweep + eligibility
+    openApp.ts          address banner and browser open
+  jobs/scheduler.ts     sweep + queue loops
+  loaders/arguments.ts  CLI parsing
+  api/
+    index.ts            Express app, validation, static shell
+    routers/tracking.ts pixel and redirect endpoints
+public/                 dashboard (no build step)
+assets/brand/           source artwork
+scripts/                brand asset generator
+test/                   node:test suites
+```
+
+## Roadmap
+
+1. Per-campaign message variants (A/B subject lines).
+2. A "do not contact" list and a nation-level suppression rule.
+3. Webhook/embed notifications into Discord when a sweep finds a wave.
+4. Multi-alliance / coalition mode.
 
 ## License
 
-Licensed under the [MIT License](LICENSE).
+MIT. See [LICENSE](LICENSE).
+
+Lazarus is a non-commercial fan project. *Mass Effect* and *Mass Effect 2* are
+properties of Electronic Arts and BioWare. Politics & War is the property of its
+respective owners. This project is unaffiliated with either.

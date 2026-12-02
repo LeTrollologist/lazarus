@@ -1,0 +1,9 @@
+services:
+  lazarus:
+    build: .
+    container_name: lazarus
+    ports:
+      - "8055:8055"
+    volumes:
+      - ./data:/data
+    restart: unless-stopped

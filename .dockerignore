@@ -1,0 +1,12 @@
+node_modules
+build
+.git
+.gitignore
+.tmp
+.npm-cache
+docs
+assets
+test
+*.db
+config.json
+state.json

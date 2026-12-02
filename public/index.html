@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#05070A">
+  <title>Lazarus — Cerberus Network Recruitment Relay</title>
+  <meta name="description" content="Lazarus is the Cerberus Network recruitment relay for Politics & War: find newly founded nations, open a file, and send the brief.">
+  <link rel="icon" type="image/png" href="/brand/favicon.png">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <div class="app">
+    <header class="topbar">
+      <div class="topbar-brand">
+        <img class="mark" src="/brand/emblem-128.png" alt="" width="40" height="40">
+        <div class="brand-text">
+          <span class="eyebrow">Cerberus Network</span>
+          <span class="wordmark">Lazarus</span>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <span class="status" id="relayStatus" data-state="off">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="relayStatusText">Relay offline</span>
+        </span>
+        <span class="topbar-version" id="version">v2.0.0</span>
+      </div>
+    </header>
+
+    <div class="layout">
+      <nav class="rail" aria-label="Sections">
+        <button class="nav-item is-active" data-view="console" type="button">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="M10 1.5v3M10 15.5v3M1.5 10h3M15.5 10h3"/><circle cx="10" cy="10" r="1.4" class="fill"/></svg>
+          <span>Console</span>
+        </button>
+        <button class="nav-item" data-view="composer" type="button">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17h14"/><path d="M4 13.5 13.2 4.3a1.8 1.8 0 0 1 2.5 2.5L6.5 16 3 17z"/></svg>
+          <span>Composer</span>
+        </button>
+        <button class="nav-item" data-view="telemetry" type="button">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17V9M8 17V3M13 17v-6M18 17V6"/></svg>
+          <span>Telemetry</span>
+        </button>
+        <button class="nav-item" data-view="transmissions" type="button">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 10 18 3l-4 14-4.5-4.5L2.5 10z"/><path d="M9.5 12.5 18 3"/></svg>
+          <span>Transmissions</span>
+        </button>
+        <button class="nav-item" data-view="settings" type="button">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h9M16 6h1M3 14h3M10 14h7"/><circle cx="14" cy="6" r="2"/><circle cx="8" cy="14" r="2"/></svg>
+          <span>Settings</span>
+        </button>
+
+        <div class="rail-meta">
+          <span>The Mission First</span>
+          <span>SR-2 Normandy // Omega-4</span>
+        </div>
+      </nav>
+
+      <main class="stage" id="main">
+        <div class="warnings hidden" id="warnings" role="status"></div>
+
+        <!-- ───────────────────────────── CONSOLE ───────────────────────────── -->
+        <section class="view" data-view-panel="console">
+          <header class="view-head">
+            <div>
+              <span class="eyebrow">Relay console</span>
+              <h1>Operational picture</h1>
+            </div>
+            <div class="view-actions">
+              <button class="btn" id="clearQueueBtn" type="button">Clear queue</button>
+              <button class="btn btn-primary" id="sweepBtn" type="button">Run sweep</button>
+            </div>
+          </header>
+
+          <div class="grid-4">
+            <article class="metric">
+              <span class="metric-label">Relay state</span>
+              <div class="metric-row">
+                <button class="toggle" id="relayToggle" type="button" role="switch" aria-checked="false" aria-label="Toggle the relay">
+                  <span class="toggle-knob"></span>
+                </button>
+                <span class="metric-value" id="relayValue">OFF</span>
+              </div>
+              <p class="metric-sub" id="relaySub">Sweep and send loops are paused.</p>
+            </article>
+
+            <article class="metric">
+              <span class="metric-label">API quota</span>
+              <span class="metric-value" id="quotaValue">—</span>
+              <div class="quota-bar" aria-hidden="true"><span class="quota-fill" id="quotaFill"></span></div>
+              <p class="metric-sub" id="quotaSub">Awaiting the first sweep.</p>
+            </article>
+
+            <article class="metric">
+              <span class="metric-label">Queue</span>
+              <span class="metric-value" id="queueValue">0</span>
+              <p class="metric-sub" id="queueSub">Nations waiting for their window.</p>
+            </article>
+
+            <article class="metric">
+              <span class="metric-label">Messaged · 24h</span>
+              <span class="metric-value" id="messagedValue">0</span>
+              <p class="metric-sub">Unique nations inside the cooldown ledger.</p>
+            </article>
+          </div>
+
+          <div class="console-grid">
+            <section class="panel">
+              <header class="panel-head">
+                <h2>Send queue</h2>
+                <span class="panel-meta" id="queueMeta">0 waiting</span>
+              </header>
+              <div id="queueTable"></div>
+            </section>
+
+            <section class="panel">
+              <header class="panel-head">
+                <h2>Recent transmissions</h2>
+                <span class="panel-meta" id="sweepMeta">No sweep yet</span>
+              </header>
+              <div id="recentTable"></div>
+            </section>
+          </div>
+        </section>
+
+        <!-- ───────────────────────────── COMPOSER ──────────────────────────── -->
+        <section class="view hidden" data-view-panel="composer">
+          <header class="view-head">
+            <div>
+              <span class="eyebrow">Composer</span>
+              <h1>Recruitment transmission</h1>
+            </div>
+            <div class="view-actions">
+              <span class="save-state" id="saveState"></span>
+              <button class="btn btn-primary" id="saveComposerBtn" type="button">Save transmission</button>
+            </div>
+          </header>
+
+          <div class="composer-grid">
+            <section class="panel">
+              <div class="field">
+                <label for="subject">Subject</label>
+                <input id="subject" type="text" maxlength="300" autocomplete="off" spellcheck="false">
+              </div>
+
+              <div class="field">
+                <div class="field-head">
+                  <label for="messageHtml">Message body · HTML</label>
+                  <div class="token-row" id="tokenRow"></div>
+                </div>
+                <textarea id="messageHtml" class="editor" spellcheck="false" aria-describedby="tokenHint"></textarea>
+                <p class="hint" id="tokenHint">
+                  Tokens are replaced per recipient at send time. Recipients never see another nation's name.
+                </p>
+              </div>
+            </section>
+
+            <section class="panel preview-panel">
+              <header class="panel-head">
+                <h2>Preview</h2>
+                <span class="panel-meta" id="previewMeta">Sample recipient</span>
+              </header>
+              <iframe class="preview" id="preview" title="Message preview" sandbox="allow-same-origin"></iframe>
+
+              <div class="test-box">
+                <header class="test-head">
+                  <h3>Send a test</h3>
+                  <span class="hint">Bypasses the alliance and cooldown guards.</span>
+                </header>
+                <div class="test-grid">
+                  <input id="testNationId" type="text" inputmode="numeric" placeholder="Nation ID" aria-label="Test nation id">
+                  <input id="testNationName" type="text" placeholder="Nation name" aria-label="Test nation name">
+                  <input id="testLeaderName" type="text" placeholder="Leader name" aria-label="Test leader name">
+                </div>
+                <button class="btn" id="testSendBtn" type="button">Transmit test</button>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <!-- ──────────────────────────── TELEMETRY ──────────────────────────── -->
+        <section class="view hidden" data-view-panel="telemetry">
+          <header class="view-head">
+            <div>
+              <span class="eyebrow">Telemetry</span>
+              <h1>Campaign reads</h1>
+            </div>
+            <div class="view-actions">
+              <div class="campaign-create">
+                <input id="campaignName" type="text" maxlength="64" placeholder="New campaign name" aria-label="New campaign name">
+                <button class="btn" id="createCampaignBtn" type="button">Create campaign</button>
+              </div>
+            </div>
+          </header>
+
+          <section class="panel">
+            <header class="panel-head">
+              <h2>Campaigns</h2>
+              <span class="panel-meta" id="trackingMeta">Local telemetry</span>
+            </header>
+            <div id="campaignTable"></div>
+          </section>
+
+          <p class="footnote">
+            Opens and clicks are recorded by this server. Nothing is sent to a third party.
+            Tracking requires a public base URL that a Politics &amp; War recipient can reach.
+          </p>
+        </section>
+
+        <!-- ────────────────────────── TRANSMISSIONS ────────────────────────── -->
+        <section class="view hidden" data-view-panel="transmissions">
+          <header class="view-head">
+            <div>
+              <span class="eyebrow">Transmissions</span>
+              <h1>Sent log</h1>
+            </div>
+            <div class="view-actions">
+              <span class="panel-meta" id="sentMeta">This session</span>
+            </div>
+          </header>
+
+          <section class="panel">
+            <div id="sentTable"></div>
+          </section>
+        </section>
+
+        <!-- ───────────────────────────── SETTINGS ──────────────────────────── -->
+        <section class="view hidden" data-view-panel="settings">
+          <header class="view-head">
+            <div>
+              <span class="eyebrow">Settings</span>
+              <h1>Relay configuration</h1>
+            </div>
+            <div class="view-actions">
+              <span class="save-state" id="saveStateSettings"></span>
+              <button class="btn btn-primary" id="saveSettingsBtn" type="button">Save configuration</button>
+            </div>
+          </header>
+
+          <div class="settings-grid">
+            <section class="panel">
+              <header class="panel-head">
+                <h2>Credentials</h2>
+                <span class="panel-meta" id="keyState">Not configured</span>
+              </header>
+              <div class="field">
+                <label for="apiKey">Politics &amp; War API key</label>
+                <input id="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="Paste a key to add or replace the stored one">
+                <p class="hint">Stored in <code>config.json</code> on this machine. Sent only to Politics &amp; War.</p>
+              </div>
+              <div class="field">
+                <label for="publicBaseUrl">Public base URL</label>
+                <input id="publicBaseUrl" type="url" autocomplete="off" spellcheck="false" placeholder="https://relay.example.com">
+                <p class="hint">Used for tracking pixels and redirect links. Leave blank to disable telemetry links.</p>
+              </div>
+            </section>
+
+            <section class="panel">
+              <header class="panel-head">
+                <h2>Identity</h2>
+                <span class="panel-meta">Cerberus Network</span>
+              </header>
+              <div class="field">
+                <label for="allianceName">Alliance name</label>
+                <input id="allianceName" type="text" maxlength="60" autocomplete="off">
+              </div>
+              <div class="field">
+                <label for="allianceId">Alliance ID <span class="optional">optional</span></label>
+                <input id="allianceId" type="text" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="e.g. 15788">
+                <p class="hint">Powers the <code>\(alliance_url)</code> token.</p>
+              </div>
+            </section>
+
+            <section class="panel">
+              <header class="panel-head">
+                <h2>Cadence</h2>
+                <span class="panel-meta">Loop timing</span>
+              </header>
+              <div class="field">
+                <label for="sweepInterval">Sweep interval</label>
+                <select id="sweepInterval">
+                  <option value="60000">Every minute</option>
+                  <option value="180000">Every 3 minutes</option>
+                  <option value="300000">Every 5 minutes</option>
+                  <option value="600000">Every 10 minutes</option>
+                  <option value="1800000">Every 30 minutes</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="queueTime">Queue window</label>
+                <select id="queueTime">
+                  <option value="60000">1 minute</option>
+                  <option value="300000">5 minutes</option>
+                  <option value="900000">15 minutes</option>
+                  <option value="1800000">30 minutes</option>
+                </select>
+                <p class="hint">How long a nation waits before its message is sent.</p>
+              </div>
+            </section>
+
+            <section class="panel">
+              <header class="panel-head">
+                <h2>Telemetry</h2>
+                <span class="panel-meta" id="trackingState">Off</span>
+              </header>
+              <label class="switch-row" for="analyticsEnabled">
+                <input id="analyticsEnabled" type="checkbox">
+                <span>Record opens and clicks locally</span>
+              </label>
+              <div class="tracking-url">
+                <span class="metric-label">Tracking origin</span>
+                <code id="trackingUrl">http://localhost:8055</code>
+                <button class="btn btn-quiet" id="copyTrackingBtn" type="button">Copy</button>
+              </div>
+            </section>
+          </div>
+
+          <p class="footnote">
+            Lazarus is a fan project for Politics &amp; War. Mass Effect and Mass Effect 2 are
+            properties of Electronic Arts and BioWare. This relay is unaffiliated with either.
+          </p>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div class="toasts" id="toasts" aria-live="polite" aria-atomic="false"></div>
+
+  <div class="overlay hidden" id="setup">
+    <div class="setup-card" role="dialog" aria-modal="true" aria-labelledby="setupTitle">
+      <div class="setup-art"><img src="/brand/banner.png" alt=""></div>
+      <div class="setup-body">
+        <header class="setup-head">
+          <div>
+            <span class="eyebrow">First activation</span>
+            <h2 id="setupTitle">Initialize the relay</h2>
+          </div>
+        </header>
+
+        <p class="setup-copy">
+          Lazarus watches the Politics &amp; War nation feed for fresh, unaligned nations and
+          opens a file on each one. It needs an API key to sweep and to send.
+        </p>
+
+        <form id="setupForm" class="settings-grid">
+          <div class="field">
+            <label for="setupApiKey">API key</label>
+            <input id="setupApiKey" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your Politics & War API key">
+          </div>
+          <div class="field">
+            <label for="setupAllianceName">Alliance name</label>
+            <input id="setupAllianceName" type="text" maxlength="60" value="Cerberus">
+          </div>
+          <div class="field">
+            <label for="setupAllianceId">Alliance ID <span class="optional">optional</span></label>
+            <input id="setupAllianceId" type="text" inputmode="numeric" placeholder="e.g. 15788">
+          </div>
+          <div class="field">
+            <label for="setupBaseUrl">Public base URL <span class="optional">optional</span></label>
+            <input id="setupBaseUrl" type="url" autocomplete="off" placeholder="https://relay.example.com">
+          </div>
+        </form>
+
+        <footer class="setup-foot">
+          <button class="btn btn-quiet" id="setupLaterBtn" type="button">Configure later</button>
+          <button class="btn btn-primary" id="setupSubmitBtn" type="submit" form="setupForm">Initialize relay</button>
+        </footer>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>

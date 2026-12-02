@@ -1,0 +1,746 @@
+/* Lazarus — Cerberus Network recruitment relay. No build step, no framework. */
+(() => {
+  'use strict';
+
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
+
+  const SAMPLE = { nation: 'Marrow', leader: 'Vex' };
+  const TOKENS = [
+    { token: '\\(nation)', label: 'Nation' },
+    { token: '\\(leader)', label: 'Leader' },
+    { token: '\\(alliance)', label: 'Alliance' },
+    { token: '\\(alliance_url)', label: 'Alliance link' },
+  ];
+
+  const state = {
+    app: null,
+    config: null,
+    campaigns: [],
+    view: 'console',
+    polling: null,
+    previewTimer: null,
+    refreshing: false,
+    offline: false,
+  };
+
+  /* ── helpers ─────────────────────────────────────────────────────────── */
+
+  const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[char]));
+
+  const fmtTime = (timestamp) => new Date(timestamp).toLocaleTimeString([], {
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+  });
+
+  const fmtDay = (timestamp) => new Date(timestamp).toLocaleDateString([], {
+    month: 'short', day: '2-digit',
+  });
+
+  const fmtNumber = (value) => Number(value || 0).toLocaleString('en-US');
+
+  const fmtDue = (dueAt) => {
+    const remaining = Math.max(0, dueAt - Date.now());
+    if (remaining <= 0) return 'due now';
+    const minutes = Math.floor(remaining / 60000);
+    const seconds = Math.floor((remaining % 60000) / 1000);
+    return minutes > 0 ? `${minutes}m ${String(seconds).padStart(2, '0')}s` : `${seconds}s`;
+  };
+
+  const truncate = (value, length = 64) => {
+    const text = String(value ?? '');
+    return text.length > length ? `${text.slice(0, length - 1)}…` : text;
+  };
+
+  async function api(path, options = {}) {
+    const response = await fetch(path, {
+      method: options.method || 'GET',
+      headers: options.body ? { 'Content-Type': 'application/json' } : undefined,
+      body: options.body ? JSON.stringify(options.body) : undefined,
+      cache: 'no-store',
+    });
+
+    const text = await response.text();
+    let data = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      data = null;
+    }
+
+    if (!response.ok) {
+      throw new Error((data && data.error) || `Request failed (${response.status})`);
+    }
+
+    return data;
+  }
+
+  function toast(message, kind = 'ok') {
+    const host = $('#toasts');
+    const element = document.createElement('div');
+    element.className = `toast is-${kind}`;
+    element.textContent = message;
+    host.appendChild(element);
+
+    setTimeout(() => {
+      element.style.opacity = '0';
+      element.style.transform = 'translateY(6px)';
+      element.style.transition = 'opacity .2s, transform .2s';
+      setTimeout(() => element.remove(), 220);
+    }, 4200);
+  }
+
+  function flashSaved(target) {
+    if (!target) return;
+    target.textContent = 'SAVED';
+    target.classList.add('is-on');
+    setTimeout(() => target.classList.remove('is-on'), 1800);
+  }
+
+  function emptyState(title, sub) {
+    return `<div class="empty">${esc(title)}<span>${esc(sub)}</span></div>`;
+  }
+
+  /* ── boot ────────────────────────────────────────────────────────────── */
+
+  document.addEventListener('DOMContentLoaded', boot);
+
+  async function boot() {
+    bindNav();
+    bindViewActions();
+    bindComposer();
+    bindSettings();
+    bindSetup();
+    buildTokenRow();
+
+    try {
+      state.config = await api('/api/config');
+      applyConfigToForms();
+    } catch (error) {
+      toast(`Could not load configuration: ${error.message}`, 'error');
+    }
+
+    await refresh();
+    if (!state.config?.hasApiKey) openSetup();
+
+    const initial = location.hash.replace('#', '');
+    if (['console', 'composer', 'telemetry', 'transmissions', 'settings'].includes(initial)) {
+      showView(initial);
+    }
+
+    window.addEventListener('hashchange', () => {
+      const view = location.hash.replace('#', '');
+      if (view && view !== state.view) showView(view);
+    });
+
+    state.polling = setInterval(() => {
+      if (!document.hidden) refresh().catch(() => undefined);
+    }, 5000);
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) refresh().catch(() => undefined);
+    });
+  }
+
+  /* ── navigation ──────────────────────────────────────────────────────── */
+
+  function bindNav() {
+    $$('.nav-item').forEach((button) => {
+      button.addEventListener('click', () => showView(button.dataset.view));
+    });
+  }
+
+  function showView(view) {
+    state.view = view;
+
+    if (location.hash !== `#${view}`) {
+      history.replaceState(null, '', `#${view}`);
+    }
+
+    $$('.nav-item').forEach((button) => {
+      button.classList.toggle('is-active', button.dataset.view === view);
+    });
+
+    $$('.view').forEach((panel) => {
+      panel.classList.toggle('hidden', panel.dataset.viewPanel !== view);
+    });
+
+    if (view === 'telemetry') loadCampaigns().catch((error) => toast(error.message, 'error'));
+    if (view === 'composer') schedulePreview();
+  }
+
+  /* ── data refresh + render ───────────────────────────────────────────── */
+
+  async function refresh() {
+    if (state.refreshing) return;
+    state.refreshing = true;
+
+    try {
+      state.app = await api('/api/appData');
+      state.offline = false;
+      renderStatus();
+      renderConsole();
+      renderWarnings();
+      renderRecent();
+      renderSentLog();
+      renderTracking();
+    } catch (error) {
+      if (!state.offline) {
+        toast('Relay link lost. Is the server still running?', 'error');
+        state.offline = true;
+      }
+      $('#relayStatus').dataset.state = 'down';
+      $('#relayStatusText').textContent = 'Link down';
+    } finally {
+      state.refreshing = false;
+    }
+  }
+
+  function renderStatus() {
+    const app = state.app;
+    if (!app) return;
+
+    $('#version').textContent = `v${app.serverVersion}`;
+    $('#relayStatus').dataset.state = app.applicationOn ? 'on' : 'off';
+    $('#relayStatusText').textContent = app.applicationOn ? 'Relay online' : 'Relay offline';
+
+    const toggle = $('#relayToggle');
+    toggle.setAttribute('aria-checked', String(app.applicationOn));
+    $('#relayValue').textContent = app.applicationOn ? 'ON' : 'OFF';
+    $('#relayValue').style.color = app.applicationOn ? 'var(--orange)' : 'var(--white)';
+
+    if (app.applicationOn) {
+      $('#relaySub').textContent = app.lastSweep.at ?
+        `Watching the feed. Last sweep ${fmtTime(app.lastSweep.at)}.` :
+        'Watching the feed. First sweep is starting.';
+    } else {
+      $('#relaySub').textContent = 'Sweep and send loops are paused.';
+    }
+  }
+
+  function renderConsole() {
+    const app = state.app;
+    if (!app) return;
+
+    const quota = app.apiDetails || { used: 0, max: 0, remaining: 0 };
+    if (quota.max > 0) {
+      $('#quotaValue').textContent = fmtNumber(quota.remaining);
+      $('#quotaFill').style.width = `${Math.max(0, Math.min(100, (quota.remaining / quota.max) * 100))}%`;
+      $('#quotaSub').textContent = `${fmtNumber(quota.used)} of ${fmtNumber(quota.max)} requests used.`;
+    } else {
+      $('#quotaValue').textContent = '—';
+      $('#quotaFill').style.width = '0%';
+      $('#quotaSub').textContent = 'Awaiting the first sweep.';
+    }
+
+    const queue = app.queue || [];
+    $('#queueValue').textContent = fmtNumber(queue.length);
+    $('#queueMeta').textContent = `${queue.length} waiting`;
+    $('#messagedValue').textContent = fmtNumber(app.messagedToday || 0);
+
+    const sweep = app.lastSweep || {};
+    $('#sweepMeta').textContent = sweep.at ?
+      `${fmtTime(sweep.at)} · ${sweep.found} found · ${sweep.queued} queued` :
+      'No sweep yet';
+
+    const queueBody = queue.length ?
+      queue.map((entry) => `
+        <tr>
+          <td class="strong">${esc(entry.nation)}</td>
+          <td class="mono dim">#${esc(entry.nation_id)}</td>
+          <td>${esc(entry.leader)}</td>
+          <td class="num mono">${fmtNumber(entry.score)}</td>
+          <td class="num mono">${fmtDue(entry.dueAt)}</td>
+        </tr>`).join('') :
+      `<tr><td colspan="5">${emptyState(
+          'No nations in the queue',
+          'Run a sweep, or switch the relay on and let the loop find new nations.',
+      )}</td></tr>`;
+
+    $('#queueTable').innerHTML = `
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Nation</th><th>ID</th><th>Leader</th><th class="num">Score</th><th class="num">Sends in</th></tr></thead>
+          <tbody>${queueBody}</tbody>
+        </table>
+      </div>`;
+  }
+
+  function renderWarnings() {
+    const host = $('#warnings');
+    const warnings = state.app?.warnings || [];
+
+    if (!warnings.length) {
+      host.classList.add('hidden');
+      host.innerHTML = '';
+      return;
+    }
+
+    host.classList.remove('hidden');
+    host.innerHTML = warnings.map((warning) => `<span>${esc(warning)}</span>`).join('');
+  }
+
+  function renderRecent() {
+    const messages = (state.app?.sentMessages || []).slice(-6).reverse();
+
+    const body = messages.length ?
+      messages.map((message) => {
+        const nation = message.nation || {};
+        return `
+          <tr class="${message.successful ? '' : 'row-error'}">
+            <td class="mono dim">${fmtTime(message.sentTimeMilliseconds)}</td>
+            <td class="strong">${esc(nation.nation || '—')}</td>
+            <td>${statusChip(message)}</td>
+            <td class="dim" title="${esc(message.error || '')}">
+              ${esc(truncate(message.error || (message.test ? 'Manual test transmission' : 'Delivered'), 36))}
+            </td>
+          </tr>`;
+      }).join('') :
+      `<tr><td colspan="4">${emptyState('No transmissions yet', 'Queued messages appear here once the relay sends them.')}</td></tr>`;
+
+    $('#recentTable').innerHTML = `
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Time</th><th>Nation</th><th>Status</th><th>Note</th></tr></thead>
+          <tbody>${body}</tbody>
+        </table>
+      </div>`;
+  }
+
+  function renderSentLog() {
+    const messages = (state.app?.sentMessages || []).slice().reverse();
+    $('#sentMeta').textContent = `${messages.length} this session`;
+
+    const body = messages.length ?
+      messages.map((message) => {
+        const nation = message.nation || {};
+        return `
+          <tr class="${message.successful ? '' : 'row-error'}">
+            <td class="mono dim">${fmtTime(message.sentTimeMilliseconds)}</td>
+            <td class="strong">${esc(nation.nation || '—')}</td>
+            <td class="mono dim">#${esc(nation.nation_id ?? '—')}</td>
+            <td>${esc(nation.leader || '—')}</td>
+            <td>${statusChip(message)}</td>
+            <td class="dim" title="${esc(message.error || '')}">${esc(truncate(message.error || '—', 72))}</td>
+          </tr>`;
+      }).join('') :
+      `<tr><td colspan="6">${emptyState('No transmissions this session', 'Send a test from the composer or let the queue drain.')}</td></tr>`;
+
+    $('#sentTable').innerHTML = `
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Time</th><th>Nation</th><th>ID</th><th>Leader</th><th>Status</th><th>Detail</th></tr></thead>
+          <tbody>${body}</tbody>
+        </table>
+      </div>`;
+  }
+
+  function statusChip(message) {
+    if (message.test && message.successful) return '<span class="chip is-dim">test</span>';
+    if (message.successful) return '<span class="chip is-ok">delivered</span>';
+    return '<span class="chip is-bad">failed</span>';
+  }
+
+  /* ── console actions ─────────────────────────────────────────────────── */
+
+  function bindViewActions() {
+    $('#relayToggle').addEventListener('click', async () => {
+      const next = !(state.app && state.app.applicationOn);
+      try {
+        await api('/api/setApplicationState', { method: 'POST', body: { applicationOn: next } });
+        toast(next ? 'Relay online. Sweeping the feed.' : 'Relay offline. Loops paused.');
+        await refresh();
+      } catch (error) {
+        toast(error.message, 'error');
+      }
+    });
+
+    $('#sweepBtn').addEventListener('click', async (event) => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      button.textContent = 'Sweeping…';
+      try {
+        const result = await api('/api/sweep', { method: 'POST' });
+        if (result.ok) {
+          toast(`Sweep complete: ${result.found} new, ${result.queued} queued, ${result.cooldown} in cooldown.`);
+        } else {
+          toast(result.error || 'Sweep failed.', 'error');
+        }
+        await refresh();
+      } catch (error) {
+        toast(error.message, 'error');
+      } finally {
+        button.disabled = false;
+        button.textContent = 'Run sweep';
+      }
+    });
+
+    $('#clearQueueBtn').addEventListener('click', async () => {
+      try {
+        const result = await api('/api/queue/clear', { method: 'POST' });
+        toast(`Queue cleared (${result.cleared} dropped).`);
+        await refresh();
+      } catch (error) {
+        toast(error.message, 'error');
+      }
+    });
+  }
+
+  /* ── composer ────────────────────────────────────────────────────────── */
+
+  function bindComposer() {
+    const subject = $('#subject');
+    const body = $('#messageHtml');
+
+    subject.addEventListener('input', schedulePreview);
+    body.addEventListener('input', schedulePreview);
+
+    body.addEventListener('keydown', (event) => {
+      if (event.key !== 'Tab') return;
+      event.preventDefault();
+      const start = body.selectionStart;
+      const end = body.selectionEnd;
+      body.value = `${body.value.slice(0, start)}  ${body.value.slice(end)}`;
+      body.selectionStart = body.selectionEnd = start + 2;
+    });
+
+    $('#saveComposerBtn').addEventListener('click', () => saveConfig($('#saveState')));
+    $('#testSendBtn').addEventListener('click', sendTest);
+  }
+
+  function buildTokenRow() {
+    const host = $('#tokenRow');
+    host.innerHTML = TOKENS.map((entry) =>
+      `<button type="button" class="token" data-token="${esc(entry.token)}" title="${esc(entry.token)}">${esc(entry.label)}</button>`,
+    ).join('');
+
+    host.addEventListener('click', (event) => {
+      const button = event.target.closest('.token');
+      if (!button) return;
+      insertToken(button.dataset.token);
+    });
+  }
+
+  function insertToken(token) {
+    const body = $('#messageHtml');
+    const start = body.selectionStart ?? body.value.length;
+    const end = body.selectionEnd ?? body.value.length;
+    body.value = `${body.value.slice(0, start)}${token}${body.value.slice(end)}`;
+    body.selectionStart = body.selectionEnd = start + token.length;
+    body.focus();
+    schedulePreview();
+  }
+
+  function schedulePreview() {
+    clearTimeout(state.previewTimer);
+    state.previewTimer = setTimeout(renderPreview, 220);
+  }
+
+  function renderPreview() {
+    const html = $('#messageHtml').value;
+    const alliance = state.config?.allianceName || 'Cerberus';
+    const allianceUrl = state.config?.allianceId ?
+      `https://politicsandwar.com/alliance/id=${encodeURIComponent(state.config.allianceId)}` :
+      'https://politicsandwar.com/alliance/rankings/';
+
+    const replaced = html
+        .split('\\(nation)').join(SAMPLE.nation)
+        .split('\\(leader)').join(SAMPLE.leader)
+        .split('\\(alliance)').join(alliance)
+        .split('\\(alliance_url)').join(allianceUrl);
+
+    const doc = `<!doctype html><html><head><meta charset="utf-8">
+      <style>
+        :root { color-scheme: light; }
+        html, body { margin: 0; }
+        body {
+          background: #e9ecef;
+          color: #1a1d21;
+          font: 14px/1.55 "Segoe UI", system-ui, -apple-system, sans-serif;
+        }
+        .sheet { max-width: 720px; min-height: 320px; margin: 0 auto; padding: 26px 28px; background: #fff; }
+        p { margin: 0 0 12px; }
+        ul, ol { margin: 0 0 12px 20px; padding: 0; }
+        a { color: #0b5cad; }
+        img { max-width: 100%; }
+        strong { font-weight: 600; }
+        .stamp {
+          margin-bottom: 18px; padding-bottom: 12px; border-bottom: 1px solid #e2e5e9;
+          color: #8a9099; font: 600 9px/1 "Segoe UI", sans-serif;
+          letter-spacing: .22em; text-transform: uppercase;
+        }
+      </style></head>
+      <body><div class="sheet"><div class="stamp">Preview · sample recipient ${esc(SAMPLE.nation)}</div>${replaced}</div></body>
+    </html>`;
+
+    const frame = $('#preview');
+    frame.onload = fitPreview;
+    frame.srcdoc = doc;
+
+    setTimeout(fitPreview, 80);
+    setTimeout(fitPreview, 400);
+
+    $('#previewMeta').textContent = trackingLabel();
+  }
+
+  function fitPreview() {
+    const frame = $('#preview');
+    if (!frame || !frame.contentDocument) return;
+
+    const height = frame.contentDocument.documentElement.scrollHeight;
+    frame.style.height = `${Math.min(980, Math.max(340, height))}px`;
+  }
+
+  function trackingLabel() {
+    const tracking = state.app?.tracking;
+    if (!tracking || !tracking.enabled) return 'tracking off';
+    return tracking.reachable ? `tracking · ${tracking.baseUrl}` : 'tracking unreachable';
+  }
+
+  async function sendTest() {
+    const id = Number.parseInt($('#testNationId').value, 10);
+    if (!Number.isInteger(id) || id <= 0) {
+      toast('Enter a valid nation ID first.', 'error');
+      return;
+    }
+
+    const button = $('#testSendBtn');
+    button.disabled = true;
+    button.textContent = 'Transmitting…';
+
+    try {
+      const result = await api('/api/sendMessage', {
+        method: 'POST',
+        body: {
+          nationID: id,
+          nationName: $('#testNationName').value || 'Test Nation',
+          leaderName: $('#testLeaderName').value || 'Test Leader',
+        },
+      });
+
+      if (result.ok) {
+        toast('Test transmission delivered.');
+        await refresh();
+        if (state.view === 'transmissions') renderSentLog();
+      } else {
+        toast(result.error || 'Test transmission failed.', 'error');
+      }
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally {
+      button.disabled = false;
+      button.textContent = 'Transmit test';
+    }
+  }
+
+  /* ── configuration ───────────────────────────────────────────────────── */
+
+  function bindSettings() {
+    $('#saveSettingsBtn').addEventListener('click', () => saveConfig($('#saveStateSettings')));
+
+    $('#copyTrackingBtn').addEventListener('click', async () => {
+      const value = $('#trackingUrl').textContent || '';
+      try {
+        await navigator.clipboard.writeText(value);
+        toast('Tracking origin copied.');
+      } catch {
+        toast('Clipboard blocked by the browser.', 'error');
+      }
+    });
+
+    $('#createCampaignBtn').addEventListener('click', createCampaign);
+    $('#campaignName').addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') createCampaign();
+    });
+  }
+
+  function applyConfigToForms() {
+    const config = state.config;
+    if (!config) return;
+
+    $('#subject').value = config.messageSubject || '';
+    $('#messageHtml').value = config.messageHTML || '';
+    $('#allianceName').value = config.allianceName || '';
+    $('#allianceId').value = config.allianceId || '';
+    $('#publicBaseUrl').value = config.publicBaseUrl || '';
+    $('#analyticsEnabled').checked = Boolean(config.analyticsEnabled);
+    $('#apiKey').value = '';
+
+    const keyInput = $('#apiKey');
+    keyInput.placeholder = config.hasApiKey ?
+      `Stored key ${config.apiKeyMasked} — paste to replace` :
+      'Paste a Politics & War API key';
+
+    $('#keyState').textContent = config.hasApiKey ? `Configured ${config.apiKeyMasked}` : 'Not configured';
+    $('#keyState').className = `panel-meta ${config.hasApiKey ? '' : 'is-off'}`;
+
+    setSelect('#sweepInterval', config.updatePeriodMilliseconds);
+    setSelect('#queueTime', config.queueTime);
+
+    $('#setupAllianceName').value = config.allianceName || 'Cerberus';
+    $('#setupAllianceId').value = config.allianceId || '';
+    $('#setupBaseUrl').value = config.publicBaseUrl || '';
+
+    renderPreview();
+    renderTracking();
+  }
+
+  function setSelect(selector, value) {
+    const select = $(selector);
+    const stringValue = String(value);
+    if (!Array.from(select.options).some((option) => option.value === stringValue)) {
+      const option = document.createElement('option');
+      option.value = stringValue;
+      option.textContent = `${Math.round(Number(value) / 60000)} minutes`;
+      select.appendChild(option);
+    }
+    select.value = stringValue;
+  }
+
+  function collectConfig(extra = {}) {
+    return {
+      apiKey: $('#apiKey').value.trim(),
+      allianceName: $('#allianceName').value.trim(),
+      allianceId: $('#allianceId').value.trim(),
+      publicBaseUrl: $('#publicBaseUrl').value.trim(),
+      messageSubject: $('#subject').value,
+      messageHTML: $('#messageHtml').value,
+      analyticsEnabled: $('#analyticsEnabled').checked,
+      updatePeriodMilliseconds: Number($('#sweepInterval').value),
+      queueTime: Number($('#queueTime').value),
+      ...extra,
+    };
+  }
+
+  async function saveConfig(savedTarget) {
+    try {
+      await api('/api/config', { method: 'POST', body: collectConfig() });
+      state.config = await api('/api/config');
+      applyConfigToForms();
+      flashSaved(savedTarget);
+      toast('Configuration saved.');
+      await refresh();
+    } catch (error) {
+      toast(error.message, 'error');
+    }
+  }
+
+  function renderTracking() {
+    const tracking = state.app?.tracking;
+    if (!tracking) return;
+
+    $('#trackingUrl').textContent = tracking.baseUrl;
+    $('#trackingState').textContent = tracking.enabled ?
+      (tracking.reachable ? 'Active' : 'Unreachable') :
+      'Off';
+    $('#previewMeta').textContent = trackingLabel();
+  }
+
+  /* ── telemetry ───────────────────────────────────────────────────────── */
+
+  async function loadCampaigns() {
+    state.campaigns = await api('/api/campaigns');
+    renderCampaigns();
+  }
+
+  function renderCampaigns() {
+    const campaigns = state.campaigns || [];
+    const totals = campaigns.reduce((sum, campaign) => sum + (campaign.reads || 0), 0);
+    $('#trackingMeta').textContent = `${campaigns.length} campaign(s) · ${totals} reads`;
+
+    const body = campaigns.length ?
+      campaigns.map((campaign) => `
+        <tr>
+          <td class="strong">${esc(campaign.name)}</td>
+          <td class="mono dim">${fmtDay(campaign.createdTime)}</td>
+          <td class="num">${fmtNumber(campaign.sentCount)}</td>
+          <td class="num">${fmtNumber(campaign.messagePixel?.readCount)}</td>
+          <td class="num">${fmtNumber(campaign.linkReads)}</td>
+          <td class="num">${campaign.openRate ?? 0}%</td>
+          <td class="num">${campaign.clickRate ?? 0}%</td>
+        </tr>`).join('') :
+      `<tr><td colspan="7">${emptyState('No campaigns yet', 'Create one, then enable telemetry in settings to track opens and clicks.')}</td></tr>`;
+
+    $('#campaignTable').innerHTML = `
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Campaign</th><th>Created</th><th class="num">Sent</th><th class="num">Opens</th><th class="num">Clicks</th><th class="num">Open rate</th><th class="num">Click rate</th></tr></thead>
+          <tbody>${body}</tbody>
+        </table>
+      </div>`;
+  }
+
+  async function createCampaign() {
+    const name = $('#campaignName').value.trim();
+    if (!name) {
+      toast('Name the campaign first.', 'error');
+      return;
+    }
+
+    const button = $('#createCampaignBtn');
+    button.disabled = true;
+
+    try {
+      await api('/api/campaigns', { method: 'POST', body: { name } });
+      $('#campaignName').value = '';
+      toast(`Campaign "${name}" created.`);
+      await loadCampaigns();
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  /* ── setup overlay ───────────────────────────────────────────────────── */
+
+  function bindSetup() {
+    $('#setupLaterBtn').addEventListener('click', closeSetup);
+    $('#setupForm').addEventListener('submit', async (event) => {
+      event.preventDefault();
+
+      const button = $('#setupSubmitBtn');
+      button.disabled = true;
+      button.textContent = 'Initializing…';
+
+      try {
+        await api('/api/config', {
+          method: 'POST',
+          body: {
+            apiKey: $('#setupApiKey').value.trim(),
+            allianceName: $('#setupAllianceName').value.trim() || 'Cerberus',
+            allianceId: $('#setupAllianceId').value.trim(),
+            publicBaseUrl: $('#setupBaseUrl').value.trim(),
+            messageSubject: state.config?.messageSubject,
+            messageHTML: state.config?.messageHTML,
+            analyticsEnabled: state.config?.analyticsEnabled || false,
+            updatePeriodMilliseconds: state.config?.updatePeriodMilliseconds,
+            queueTime: state.config?.queueTime,
+          },
+        });
+
+        state.config = await api('/api/config');
+        applyConfigToForms();
+        closeSetup();
+        toast('Relay initialized. Cerberus Network is listening.');
+        await refresh();
+      } catch (error) {
+        toast(error.message, 'error');
+      } finally {
+        button.disabled = false;
+        button.textContent = 'Initialize relay';
+      }
+    });
+  }
+
+  function openSetup() {
+    const overlay = $('#setup');
+    overlay.classList.remove('hidden');
+    setTimeout(() => $('#setupApiKey').focus(), 50);
+  }
+
+  function closeSetup() {
+    $('#setup').classList.add('hidden');
+  }
+})();
