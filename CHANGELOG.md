@@ -1,0 +1,65 @@
+# Changelog
+
+All notable changes to Lazarus. This project started as a rebuild of
+`bsnk-dev/bar3-server` 1.1.1 (MIT, 2022).
+
+## 2.0.0 — 2026-12-02
+
+First release that runs end to end. Renamed from Bar 3 to Lazarus and re-themed
+for the Cerberus alliance from *Mass Effect 2*.
+
+### Added
+
+- Complete dashboard (`public/`): relay console, composer with token expansion
+  and live preview, local telemetry, transmission log, settings, first-run
+  activation, responsive mobile layout.
+- Cerberus brand assets: banner, emblem sizes, favicon, flag, and
+  `scripts/make_brand_assets.py` to regenerate them.
+- Local open/click telemetry: campaign pixels and redirects served by the
+  instance itself (`/t/p/:id.gif`, `/t/l/:id`).
+- `LAN` access via `--host`, plus a Dockerfile and compose file.
+- 55 tests across the relay, config, database, HTML compaction, and HTTP API;
+  ESLint configuration.
+- `GET /healthz`, `POST /api/sweep`, `POST /api/queue/clear`,
+  `GET/POST /api/campaigns`.
+
+### Fixed
+
+- **The v3 sweep actually works.** The previous query asked for
+  `vacation_mode_turns`, which is not a field on `Nation`; it is `vmode`. The
+  sweep now orders by `DATE DESC`, pages only while results are inside the
+  24-hour window, and reads the rate-limit headers.
+- **The dashboard exists.** `public/` was gitignored upstream, so the server
+  served a missing `index.html`.
+- **P&W errors are surfaced.** `general_message` is returned as an array for
+  validation failures; the relay only accepted a string and showed a generic
+  rejection. Both forms are flattened now.
+- **Subjects fit.** P&W caps subjects at 50 characters after token expansion.
+  Subjects are clamped at a word boundary, and the composer shows the expanded
+  count.
+- **Messages render correctly in game.** P&W turns source newlines into `<br>`,
+  which inflated spacing and split padded links. Source newlines are collapsed
+  immediately before sending; explicit `<br>` tags are preserved.
+- `getAllCampaigns()` called a NeDB method that does not exist.
+- The databases ignored `--workingdir` and opened in `process.cwd()`.
+- Partial or older `config.json` files produced `undefined` fields; configs now
+  merge over defaults.
+- Startup used the default sweep interval before the saved config loaded.
+- The API key was returned to the dashboard; it is now masked.
+
+### Changed
+
+- **Cooldowns are reserved before send.** The 60-hour entry is written before
+  the request and cleared only on a definitive P&W rejection. Timeouts, 5xx,
+  and unreadable responses keep it, so an ambiguous failure cannot cause a
+  duplicate.
+- **Test sends obey the cooldown** and start it. They still allow allied
+  nations so the composer can be tested.
+- Dependencies updated for Node 20: Express 4.21, TypeScript 5.7, superagent 8.
+- `npm start` builds first; `npm run dev` uses `tsx watch`.
+
+### Removed
+
+- The `t.bsnk.dev` telemetry dependency.
+- `pkg` / Node 12 packaging.
+- The CORS-open API surface and the third-party analytics service.
