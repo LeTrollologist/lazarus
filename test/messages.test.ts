@@ -2,7 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {SUBJECT_LIMIT} from '../src/config/defaults';
-import {clampSubject, parseMessageResponse, rejectionReason} from '../src/services/messages';
+import {
+  clampSubject,
+  isDefinitiveRejection,
+  parseMessageResponse,
+  rejectionReason,
+} from '../src/services/messages';
 
 test('leaves a compliant subject untouched', () => {
   assert.equal(clampSubject('CERBERUS // New file: Marrow'), 'CERBERUS // New file: Marrow');
@@ -63,4 +68,21 @@ test('parses a JSON text body when superagent did not', () => {
 
   assert.equal(body.success, false);
   assert.equal(rejectionReason(body), 'Invalid API key.');
+});
+
+test('treats a reported rejection as definitive', () => {
+  const body = parseMessageResponse({success: false, general_message: ['Invalid API key.']}, '');
+
+  assert.equal(isDefinitiveRejection(body), true);
+});
+
+test('treats an unreadable response as ambiguous', () => {
+  const body = parseMessageResponse(undefined, '<html>bad gateway</html>');
+
+  assert.equal(body.unreadable, true);
+  assert.equal(isDefinitiveRejection(body), false);
+});
+
+test('never treats success as a rejection', () => {
+  assert.equal(isDefinitiveRejection({success: true}), false);
 });

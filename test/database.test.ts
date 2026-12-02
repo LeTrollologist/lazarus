@@ -39,6 +39,16 @@ test('counts and prunes recruitment history', async () => {
   assert.equal(await database.wasNationMessagedRecently(5004, 1000 * HOUR), false);
 });
 
+test('clears a reserved cooldown', async () => {
+  await database.recordMessagedNation(5005);
+
+  assert.equal(await database.wasNationMessagedRecently(5005, HOUR), true);
+
+  await database.clearMessagedNation(5005);
+
+  assert.equal(await database.wasNationMessagedRecently(5005, HOUR), false);
+});
+
 test('persists campaigns and read counts', async () => {
   const created = await database.saveCampaign({
     name: 'unit-test',

@@ -168,8 +168,7 @@ class DatabaseService {
   }
 
   /** True when the nation was messaged inside the cooldown window. */
-  async wasNationMessagedRecently(nationId: number, cooldownMs: number): Promise<boolean> {
-    await this.whenReady();
+  async wasNationMessagedRecently(nationId: number, cooldownMs: number): Promise<boolean> {    await this.whenReady();
     return await new Promise<boolean>((resolve, reject) => {
       this.history.findOne({nationId}, (error, doc: RecruitmentHistoryEntry | null) => {
         if (error) {
@@ -182,6 +181,17 @@ class DatabaseService {
         }
         resolve(Date.now() - doc.lastMessagedAt < cooldownMs);
       });
+    });
+  }
+
+  /**
+   * Removes a reserved cooldown. Used only when P&W definitively rejects a
+   * message, so the nation can be retried without risking a duplicate.
+   */
+  async clearMessagedNation(nationId: number): Promise<void> {
+    await this.whenReady();
+    await new Promise<void>((resolve, reject) => {
+      this.history.remove({nationId}, {}, (error) => error ? reject(error) : resolve());
     });
   }
 

@@ -29,6 +29,8 @@ class Messages {
 
   private queue: QueueEntry[] = [];
   private flushing = false;
+  /** Nation ids currently mid-send, to stop a manual test racing the queue. */
+  private inFlight = new Set<number>();
 
   /** How many nations are waiting for their queue window. */
   get queueSize(): number {
@@ -119,9 +121,14 @@ class Messages {
   /**
    * Sends one recruitment message.
    *
+   * The 60-hour cooldown is reserved *before* the network call and released
+   * only when P&W definitively rejects the message. A timeout, a 5xx, or an
+   * unreadable response keeps the reservation: skipping one nation is
+   * preferable to ever messaging them twice.
+   *
    * @param target nation to message
-   * @param options.test skips the alliance and cooldown guards and does not
-   *   start a cooldown; used by the composer's "send test" button.
+   * @param options.test allows allied nations (normally blocked). The cooldown
+   *   still applies, and a successful test starts it too.
    */
   async sendMessage(target: MessageTarget, options: {test?: boolean} = {}): Promise<SendResult> {
     const test = options.test === true;
@@ -145,89 +152,125 @@ class Messages {
       return fail(message, 'Nation is in an alliance; automated recruitment is not allowed.');
     }
 
-    if (!test) {
+    const nationId = target.nation_id;
+
+    if (this.inFlight.has(nationId)) {
+      return fail(message, 'A message to this nation is already in flight.');
+    }
+    this.inFlight.add(nationId);
+
+    try {
       const recent = await database
-          .wasNationMessagedRecently(target.nation_id, MESSAGE_COOLDOWN_MS)
+          .wasNationMessagedRecently(nationId, MESSAGE_COOLDOWN_MS)
           .catch(() => false);
 
       if (recent) {
         return fail(message, 'Nation was already messaged inside the 60-hour cooldown.');
       }
-    }
 
-    const rawSubject = customizeMessage(config.messageSubject, target, {
-      allianceName: config.allianceName,
-      allianceId: config.allianceId,
-    });
-    const subject = clampSubject(rawSubject);
+      const rawSubject = customizeMessage(config.messageSubject, target, {
+        allianceName: config.allianceName,
+        allianceId: config.allianceId,
+      });
+      const subject = clampSubject(rawSubject);
 
-    if (!subject) {
-      return fail(message, 'Subject is empty after token expansion.');
-    }
-    if (subject !== rawSubject) {
-      dLog(`Subject trimmed to P&W's ${SUBJECT_LIMIT}-character limit: ${subject}`);
-    }
+      if (!subject) {
+        return fail(message, 'Subject is empty after token expansion.');
+      }
+      if (subject !== rawSubject) {
+        dLog(`Subject trimmed to P&W's ${SUBJECT_LIMIT}-character limit: ${subject}`);
+      }
 
-    let html = customizeMessage(config.messageHTML, target, {
-      allianceName: config.allianceName,
-      allianceId: config.allianceId,
-    });
+      let html = customizeMessage(config.messageHTML, target, {
+        allianceName: config.allianceName,
+        allianceId: config.allianceId,
+      });
 
-    html = await analytics.instrumentMessage(html).catch((error) => {
-      dLog(`Tracking could not be applied: ${String(error)}`);
-      return html;
-    });
+      html = await analytics.instrumentMessage(html).catch((error) => {
+        dLog(`Tracking could not be applied: ${String(error)}`);
+        return html;
+      });
 
-    // P&W turns every source newline into a <br>; collapse indentation so the
-    // message renders as authored instead of double-spaced.
-    html = compactHtml(html);
+      // P&W turns every source newline into a <br>; collapse indentation so the
+      // message renders as authored instead of double-spaced.
+      html = compactHtml(html);
 
-    dLog(`Sending to ${target.nation} (#${target.nation_id})`);
+      // Reserve the cooldown before the message leaves. If this cannot be
+      // persisted we refuse to send rather than risk an untracked message.
+      try {
+        await database.recordMessagedNation(nationId);
+      } catch (error) {
+        console.error(`Could not reserve the cooldown for #${nationId}:`, error);
+        return fail(message, 'Could not record the 60-hour cooldown; refusing to send.');
+      }
 
-    try {
-      const response = await superagent
-          .post(SEND_URL)
-          .type('form')
-          .accept('json')
-          .send({
-            key: config.apiKey,
-            to: target.nation_id,
-            subject,
-            message: html,
+      dLog(`Sending to ${target.nation} (#${nationId})`);
+
+      try {
+        const response = await superagent
+            .post(SEND_URL)
+            .type('form')
+            .accept('json')
+            .send({
+              key: config.apiKey,
+              to: nationId,
+              subject,
+              message: html,
+            });
+
+        const body = parseMessageResponse(response.body, response.text);
+
+        if (!isSuccessful(body)) {
+          const reason = rejectionReason(body) ?? 'Politics & War rejected the message.';
+
+          if (isDefinitiveRejection(body)) {
+            await database.clearMessagedNation(nationId).catch((error) => {
+              console.error(`Could not clear the reserved cooldown for #${nationId}:`, error);
+            });
+          } else {
+            dLog(`Keeping the cooldown for #${nationId}: response was not a definitive rejection.`);
+          }
+
+          dLog(`P&W rejected #${nationId}: ${reason}`);
+          message.successful = false;
+          message.error = reason;
+          message.sentTimeMilliseconds = Date.now();
+          return record(message);
+        }
+
+        message.successful = true;
+        message.sentTimeMilliseconds = Date.now();
+
+        if (!test) {
+          await analytics.incrementSentCount().catch((error) => {
+            dLog(`Could not increment campaign send count: ${String(error)}`);
           });
+        }
 
-      const body = parseMessageResponse(response.body, response.text);
+        console.log(`Message sent to ${target.nation}${test ? ' (test)' : ''}.`);
+        return record(message);
+      } catch (error) {
+        const reason = describeError(error);
+        const status = (error as {status?: number}).status;
 
-      if (!isSuccessful(body)) {
-        const reason = rejectionReason(body) ?? 'Politics & War rejected the message.';
-        dLog(`P&W rejected #${target.nation_id}: ${reason}`);
+        // A 4xx means P&W refused the request; release the reservation. A
+        // timeout, a 5xx, or a socket error is ambiguous, so keep it.
+        if (status !== undefined && status >= 400 && status < 500) {
+          await database.clearMessagedNation(nationId).catch((clearError) => {
+            console.error(`Could not clear the reserved cooldown for #${nationId}:`, clearError);
+          });
+        } else {
+          dLog(`Keeping the cooldown for #${nationId}: ambiguous failure.`);
+        }
+
         message.successful = false;
         message.error = reason;
         message.sentTimeMilliseconds = Date.now();
+        console.error(`Failed to message ${target.nation}: ${reason}`);
         return record(message);
       }
-
-      message.successful = true;
-      message.sentTimeMilliseconds = Date.now();
-
-      if (!test) {
-        await database.recordMessagedNation(target.nation_id).catch((error) => {
-          console.error(`Could not record cooldown for #${target.nation_id}:`, error);
-        });
-        await analytics.incrementSentCount().catch((error) => {
-          dLog(`Could not increment campaign send count: ${String(error)}`);
-        });
-      }
-
-      console.log(`Message sent to ${target.nation}${test ? ' (test)' : ''}.`);
-      return record(message);
-    } catch (error) {
-      const reason = describeError(error);
-      message.successful = false;
-      message.error = reason;
-      message.sentTimeMilliseconds = Date.now();
-      console.error(`Failed to message ${target.nation}: ${reason}`);
-      return record(message);
+    } finally {
+      this.inFlight.delete(nationId);
     }
   }
 
@@ -267,6 +310,8 @@ export interface PnwMessageResponse {
   general_message?: unknown;
   message?: unknown;
   error?: unknown;
+  /** Synthetic flag: the body could not be parsed, so the outcome is unknown. */
+  unreadable?: boolean;
 }
 
 /**
@@ -322,7 +367,16 @@ export function parseMessageResponse(body: unknown, text: string): PnwMessageRes
     return {success: true};
   }
 
-  return {success: false, general_message: 'Politics & War returned an unreadable response.'};
+  return {success: false, general_message: 'Politics & War returned an unreadable response.', unreadable: true};
+}
+
+/**
+ * True only when P&W answered and said no. An unreadable body, a timeout, or a
+ * 5xx could still mean the message was delivered, so the cooldown stays.
+ */
+export function isDefinitiveRejection(body: PnwMessageResponse): boolean {
+  if (isSuccessful(body) || body.unreadable) return false;
+  return rejectionReason(body) !== null;
 }
 
 function isSuccessful(body: PnwMessageResponse): boolean {

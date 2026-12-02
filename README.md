@@ -33,7 +33,9 @@ the **Cerberus** alliance from *Mass Effect 2*.
   so a brand-new player is not hit within seconds of founding.
 - **Sends one message at a time**, 1.5 seconds apart, with a persisted
   **60-hour per-nation cooldown** — the same nation is never messaged twice
-  inside the window, even across restarts.
+  inside the window, even across restarts. The cooldown is reserved *before*
+  the request and released only on a definitive P&W rejection, so a timeout or
+  a crash cannot produce a duplicate. Test sends obey it too.
 - **Composes in lore**: subject and HTML body with `\(nation)`, `\(leader)`,
   `\(alliance)`, and `\(alliance_url)` tokens, a live preview, and a test send.
   Source newlines are collapsed before sending, because P&W renders each one as
@@ -192,6 +194,9 @@ Lazarus is built to stay inside the game's automated-recruitment rules:
   and checked again immediately before sending.
 - **New nations only** — founded within the last 24 hours and score ≤ 50.
 - **60-hour cooldown** — persisted per nation id in `recruitment_history.db`.
+- **Reserved before send** — the cooldown is written before the message leaves
+  and cleared only on a definitive rejection. Ambiguous failures keep it.
+- **Test sends are real messages** — they obey the cooldown and start it.
 - **One message per 1.5 seconds** — the queue serialises sends.
 - **No mass DMs, no scraping** — one in-game message per nation, no repeat.
 
@@ -223,7 +228,7 @@ repair and the rebrand:
 - **The API key is never returned** — the dashboard only receives a mask.
 - **Dependencies and toolchain are current**: Express 4.21, TypeScript 5.7,
   Node 20 target, `pkg`/Node 12 packaging removed, Docker added.
-- **Tests and lint**: 51 tests across the relay, config, database, HTML
+- **Tests and lint**: 55 tests across the relay, config, database, HTML
   compaction, and HTTP surface; ESLint configured for TypeScript.
 
 ## Development
