@@ -19,8 +19,10 @@ a small number of new operatives, not a crowd.</p>
 <p>If you want the brief, reply to this message and ask for the file.</p>
 <p>&mdash; The Illusive Man<br/>CERBERUS // THE MISSION FIRST</p>`;
 
-export const DEFAULT_SUBJECT =
-  String.raw`CERBERUS NETWORK // A file has been opened on \(nation)`;
+export const DEFAULT_SUBJECT = String.raw`CERBERUS // New file: \(nation)`;
+
+/** Politics & War rejects subjects longer than this after token expansion. */
+export const SUBJECT_LIMIT = 50;
 
 /** Milliseconds a nation is ignored after being messaged (P&W rule: 60 hours). */
 export const MESSAGE_COOLDOWN_MS = 60 * 60 * 60 * 1000;

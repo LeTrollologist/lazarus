@@ -144,8 +144,15 @@
           <div class="composer-grid">
             <section class="panel">
               <div class="field">
-                <label for="subject">Subject</label>
-                <input id="subject" type="text" maxlength="300" autocomplete="off" spellcheck="false">
+                <div class="field-head">
+                  <label for="subject">Subject</label>
+                  <span class="subject-count" id="subjectCount">0 / 50</span>
+                </div>
+                <input id="subject" type="text" maxlength="120" autocomplete="off" spellcheck="false">
+                <p class="hint">
+                  Politics &amp; War caps subjects at 50 characters after tokens expand.
+                  Anything longer is trimmed at send time.
+                </p>
               </div>
 
               <div class="field">

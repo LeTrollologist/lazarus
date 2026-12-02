@@ -149,6 +149,10 @@ Everything is saved to `config.json` in the working directory:
 
 The `state.json` file holds only the relay on/off switch.
 
+Politics & War caps message subjects at 50 characters *after* token expansion.
+Lazarus trims a longer subject at send time and the composer counts the
+expanded length as you type.
+
 ## HTTP API
 
 | Method | Route | Purpose |
@@ -217,7 +221,7 @@ repair and the rebrand:
 - **The API key is never returned** — the dashboard only receives a mask.
 - **Dependencies and toolchain are current**: Express 4.21, TypeScript 5.7,
   Node 20 target, `pkg`/Node 12 packaging removed, Docker added.
-- **Tests and lint**: 36 tests across the relay, config, database, and HTTP
+- **Tests and lint**: 45 tests across the relay, config, database, and HTTP
   surface; ESLint configured for TypeScript.
 
 ## Development

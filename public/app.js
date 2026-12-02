@@ -393,7 +393,10 @@
     const subject = $('#subject');
     const body = $('#messageHtml');
 
-    subject.addEventListener('input', schedulePreview);
+    subject.addEventListener('input', () => {
+      schedulePreview();
+      updateSubjectCount();
+    });
     body.addEventListener('input', schedulePreview);
 
     body.addEventListener('keydown', (event) => {
@@ -492,6 +495,24 @@
     frame.style.height = `${Math.min(980, Math.max(340, height))}px`;
   }
 
+  function updateSubjectCount() {
+    const raw = $('#subject').value;
+    const expanded = raw
+        .split('\\(nation)').join(SAMPLE.nation)
+        .split('\\(leader)').join(SAMPLE.leader)
+        .split('\\(alliance)').join(state.config?.allianceName || 'Cerberus')
+        .split('\\(alliance_url)').join('https://politicsandwar.com/alliance/rankings/')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    const count = expanded.length;
+    const counter = $('#subjectCount');
+
+    counter.textContent = `${count} / 50`;
+    counter.classList.toggle('is-over', count > 50);
+    counter.title = count > 50 ? 'P&W will reject this; Lazarus trims it at send.' : '';
+  }
+
   function trackingLabel() {
     const tracking = state.app?.tracking;
     if (!tracking || !tracking.enabled) return 'tracking off';
@@ -560,6 +581,7 @@
     if (!config) return;
 
     $('#subject').value = config.messageSubject || '';
+    updateSubjectCount();
     $('#messageHtml').value = config.messageHTML || '';
     $('#allianceName').value = config.allianceName || '';
     $('#allianceId').value = config.allianceId || '';

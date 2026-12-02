@@ -1,7 +1,7 @@
 import superagent from 'superagent';
 
 import {Message, MessageTarget, Nation, QueuedNation, SendResult} from '../interfaces/types';
-import {MESSAGE_COOLDOWN_MS} from '../config/defaults';
+import {MESSAGE_COOLDOWN_MS, SUBJECT_LIMIT} from '../config/defaults';
 import {customizeMessage} from '../utilities/templating';
 import analytics from './analytics';
 import database from './database';
@@ -154,10 +154,18 @@ class Messages {
       }
     }
 
-    const subject = customizeMessage(config.messageSubject, target, {
+    const rawSubject = customizeMessage(config.messageSubject, target, {
       allianceName: config.allianceName,
       allianceId: config.allianceId,
     });
+    const subject = clampSubject(rawSubject);
+
+    if (!subject) {
+      return fail(message, 'Subject is empty after token expansion.');
+    }
+    if (subject !== rawSubject) {
+      dLog(`Subject trimmed to P&W's ${SUBJECT_LIMIT}-character limit: ${subject}`);
+    }
 
     let html = customizeMessage(config.messageHTML, target, {
       allianceName: config.allianceName,
@@ -183,13 +191,13 @@ class Messages {
             message: html,
           });
 
-      const body = normalizeBody(response.body, response.text);
+      const body = parseMessageResponse(response.body, response.text);
 
-      if (!body.success) {
+      if (!isSuccessful(body)) {
+        const reason = rejectionReason(body) ?? 'Politics & War rejected the message.';
+        dLog(`P&W rejected #${target.nation_id}: ${reason}`);
         message.successful = false;
-        message.error = typeof body.general_message === 'string' ?
-          body.general_message :
-          'Politics & War rejected the message.';
+        message.error = reason;
         message.sentTimeMilliseconds = Date.now();
         return record(message);
       }
@@ -245,31 +253,82 @@ function fail(message: Message, error: string): SendResult {
 
 function isPermanentFailure(error?: string): boolean {
   if (!error) return false;
-  return /in an alliance|60-hour cooldown|positive integer|No Politics & War API key/i.test(error);
+  return /in an alliance|60-hour cooldown|positive integer|No Politics & War API key|subject .*50 characters|cannot send a message to yourself|recipient does not exist/i
+      .test(error);
 }
 
-function normalizeBody(body: unknown, text: string): {success?: boolean; general_message?: string} {
-  if (body && typeof body === 'object') return body as {success?: boolean; general_message?: string};
+export interface PnwMessageResponse {
+  success?: unknown;
+  general_message?: unknown;
+  message?: unknown;
+  error?: unknown;
+}
 
-  if (typeof text === 'string' && text.trim().startsWith('{')) {
-    try {
-      return JSON.parse(text);
-    } catch {
-      // Fall through to the generic error.
+/**
+ * P&W caps subjects at 50 characters *after* token expansion. Trimming here is
+ * better than losing the send: a long nation name would otherwise make every
+ * message fail validation.
+ */
+export function clampSubject(subject: string): string {
+  const clean = subject.replace(/\s+/g, ' ').trim();
+  if (clean.length <= SUBJECT_LIMIT) return clean;
+
+  const cut = clean.slice(0, SUBJECT_LIMIT - 1);
+  const lastSpace = cut.lastIndexOf(' ');
+  const head = (lastSpace >= Math.floor(SUBJECT_LIMIT * 0.6) ? cut.slice(0, lastSpace) : cut).trimEnd();
+
+  return `${head}…`;
+}
+
+/**
+ * P&W returns `general_message` as either a string or an array of strings.
+ * Both forms (and the common aliases) are flattened into one readable reason.
+ */
+export function rejectionReason(body: PnwMessageResponse | null | undefined): string | null {
+  if (!body) return null;
+
+  for (const candidate of [body.general_message, body.message, body.error]) {
+    if (typeof candidate === 'string' && candidate.trim()) return candidate.trim();
+
+    if (Array.isArray(candidate)) {
+      const messages = candidate
+          .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+          .map((item) => item.trim());
+
+      if (messages.length > 0) return messages.join('; ');
     }
   }
 
-  if (typeof text === 'string' && /success/i.test(text)) {
+  return null;
+}
+
+export function parseMessageResponse(body: unknown, text: string): PnwMessageResponse {
+  if (body && typeof body === 'object') return body as PnwMessageResponse;
+
+  if (typeof text === 'string' && text.trim().startsWith('{')) {
+    try {
+      return JSON.parse(text) as PnwMessageResponse;
+    } catch {
+      // Fall through to the unreadable-response case.
+    }
+  }
+
+  if (typeof text === 'string' && /"success"\s*:\s*true/i.test(text)) {
     return {success: true};
   }
 
   return {success: false, general_message: 'Politics & War returned an unreadable response.'};
 }
 
+function isSuccessful(body: PnwMessageResponse): boolean {
+  return body.success === true || body.success === 'true' || body.success === 1;
+}
+
 function describeError(error: unknown): string {
   if (error instanceof Error) {
-    const withStatus = error as Error & {status?: number; response?: {body?: {general_message?: string}}};
-    const apiMessage = withStatus.response?.body?.general_message;
+    const withStatus = error as Error & {status?: number; response?: {body?: unknown}};
+    const apiMessage = rejectionReason(withStatus.response?.body as PnwMessageResponse | undefined);
+
     if (apiMessage) return apiMessage;
     if (withStatus.status === 429) return 'Politics & War rate limit reached; try again shortly.';
     return error.message;

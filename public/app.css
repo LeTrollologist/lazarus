@@ -610,6 +610,13 @@ td.dim { color: var(--gray-2); }
 
 .field-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 
+.subject-count {
+  color: var(--gray-2);
+  font: 500 10px/1 var(--font-mono);
+  letter-spacing: .04em;
+}
+.subject-count.is-over { color: var(--orange); }
+
 label {
   color: var(--gray);
   font: 600 9px/1.3 var(--font-body);
