@@ -84,9 +84,9 @@ orange ring. It is used:
 | `public/brand/emblem-512.png` | 69 KiB | `assets/brand/emblem-source.png` |
 | `public/brand/emblem-128.png` | 13 KiB | derived |
 | `public/brand/favicon.png` | 5 KiB | derived, 64 px |
-| `public/brand/banner.png` | 82 KiB | generated |
+| `public/brand/banner.png` | 79 KiB | generated |
 | `public/brand/flag.jpg` | 58 KiB | `assets/brand/flag-source.png` |
-| `docs/banner.png` | 82 KiB | generated |
+| `docs/lazarus-banner.png` | 79 KiB | generated |
 
 Regenerate with:
 

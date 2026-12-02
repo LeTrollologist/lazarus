@@ -7,7 +7,7 @@ Source files (committed under assets/brand/):
 Outputs:
   public/brand/emblem-512.png, emblem-128.png, favicon.png
   public/brand/flag.jpg
-  docs/banner.png
+  docs/lazarus-banner.png
 
 Run with:  python scripts/make_brand_assets.py
 """
@@ -155,9 +155,9 @@ def make_banner():
     tracked(draw, (width - 60, 326), "SR-2 NORMANDY  //  OMEGA-4 RELAY", meta,
             (*GRAY, 220), tracking=3, anchor="rs")
 
-    banner.convert("RGB").save(os.path.join(DOCS, "banner.png"), optimize=True)
+    banner.convert("RGB").save(os.path.join(DOCS, "lazarus-banner.png"), optimize=True)
     banner.convert("RGB").save(os.path.join(PUBLIC, "banner.png"), optimize=True)
-    print("wrote docs/banner.png and public/brand/banner.png")
+    print("wrote docs/lazarus-banner.png and public/brand/banner.png")
 
 
 def main():

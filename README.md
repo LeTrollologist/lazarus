@@ -2,7 +2,7 @@
 
 **The Cerberus Network recruitment relay for Politics & War.**
 
-![Lazarus â€” Cerberus Network recruitment relay](docs/banner.png)
+![Lazarus — Cerberus Network recruitment relay](docs/lazarus-banner.png)
 
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Node.js](https://img.shields.io/badge/Node.js-20+-339933?style=flat-square&logo=nodedotjs&logoColor=white)](https://nodejs.org/)
@@ -18,7 +18,7 @@
 **Lazarus** is a self-hosted recruitment relay for the browser game
 **Politics & War**. It watches the P&W v3 GraphQL feed for newly founded,
 unaligned nations and sends them a personalised recruitment message on your
-alliance's behalf â€” inside the game's automation rules.
+alliance's behalf — inside the game's automation rules.
 
 It is a full rebuild of the abandoned **Bar 3** server, renamed and re-themed for
 the **Cerberus** alliance from *Mass Effect 2*.
@@ -32,14 +32,14 @@ the **Cerberus** alliance from *Mass Effect 2*.
 - **Queues them** for a configurable window (default 5 minutes) before sending,
   so a brand-new player is not hit within seconds of founding.
 - **Sends one message at a time**, 1.5 seconds apart, with a persisted
-  **60-hour per-nation cooldown** â€” the same nation is never messaged twice
+  **60-hour per-nation cooldown** — the same nation is never messaged twice
   inside the window, even across restarts.
 - **Composes in lore**: subject and HTML body with `\(nation)`, `\(leader)`,
   `\(alliance)`, and `\(alliance_url)` tokens, a live preview, and a test send.
-- **Tracks opens and clicks locally** â€” your own pixel and redirect, no third
+- **Tracks opens and clicks locally** — your own pixel and redirect, no third
   party. Campaigns roll up sends, opens, clicks, and rates.
-- **Stays out of the way**: one binary-style Node process, one dashboard, one
-  SQLite-free data directory (`config.json`, `state.json`, NeDB files).
+- **Stays out of the way**: one Node process, one dashboard, one data directory
+  (`config.json`, `state.json`, NeDB files).
 
 ## Screens
 
@@ -49,7 +49,7 @@ the **Cerberus** alliance from *Mass Effect 2*.
 
 | First activation | Sent log |
 | --- | --- |
-| ![First activation](docs/screens/setup.jpg) | ![Sent log](docs/screens/transmissions.jpg) |
+| ![First activation](docs/screens/activation.jpg) | ![Sent log](docs/screens/transmissions.jpg) |
 
 | Settings | Mobile console |
 | --- | --- |
@@ -75,11 +75,11 @@ npm start
 
 On first run, the activation panel asks for:
 
-1. **API key** â€” P&W â†’ Account â†’ API Key. Use a read-only key if you can; the
+1. **API key** — P&W → Account → API Key. Use a read-only key if you can; the
    only write Lazarus performs is `/api/send-message`.
-2. **Alliance name / ID** â€” used for the `\(alliance)` and `\(alliance_url)`
+2. **Alliance name / ID** — used for the `\(alliance)` and `\(alliance_url)`
    tokens.
-3. **Public base URL** â€” optional, and only needed for open/click telemetry.
+3. **Public base URL** — optional, and only needed for open/click telemetry.
 
 Then switch the relay **ON**. The first sweep starts ten seconds later.
 
@@ -92,7 +92,7 @@ Then switch the relay **ON**. The first sweep starts ten seconds later.
 | `--workingdir`, `-w` | current directory | Where `config.json`, `state.json`, and the databases live |
 | `--debug`, `-d` | `false` | Verbose logs; also suppresses browser auto-open |
 | `--headless`, `-n` | `false` | Do not open a browser |
-| `--help` | â€” | Generated help |
+| `--help` | — | Generated help |
 
 ### Docker
 
@@ -107,27 +107,27 @@ reachable from the internet.
 ## How a sweep works
 
 ```text
-                    â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”
-  every 3 minutes   â”‚  P&W v3 GraphQL             â”‚
-  â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â–¶â”‚  nations(first: 100,        â”‚
-                    â”‚    max_score: 50,           â”‚
-                    â”‚    vmode: false,            â”‚
-                    â”‚    orderBy: DATE DESC)      â”‚
-                    â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
-                                   â”‚
-                     filter: unaligned Â· vmode 0 Â·
-                     score â‰¤ 50 Â· founded < 24h
-                                   â”‚
-                    â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â–¼â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”
-                    â”‚  queue (default 5 min)      â”‚
-                    â”‚  dedupe by nation id        â”‚
-                    â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
-                                   â”‚  one every 1.5 s
-                    â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â–¼â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”
-                    â”‚  60 h cooldown ledger       â”‚
-                    â”‚  POST /api/send-message/    â”‚
-                    â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
-                                   â”‚
+                    ┌─────────────────────────────┐
+  every 3 minutes   │  P&W v3 GraphQL             │
+  ─────────────────▶│  nations(first: 100,        │
+                    │    max_score: 50,           │
+                    │    vmode: false,            │
+                    │    orderBy: DATE DESC)      │
+                    └──────────────┬──────────────┘
+                                   │
+                     filter: unaligned · vmode 0 ·
+                     score ≤ 50 · founded < 24h
+                                   │
+                    ┌──────────────▼──────────────┐
+                    │  queue (default 5 min)      │
+                    │  dedupe by nation id        │
+                    └──────────────┬──────────────┘
+                                   │  one every 1.5 s
+                    ┌──────────────▼──────────────┐
+                    │  60 h cooldown ledger       │
+                    │  POST /api/send-message/    │
+                    └──────────────┬──────────────┘
+                                   │
               optional local telemetry: pixel + link redirect
 ```
 
@@ -137,15 +137,15 @@ Everything is saved to `config.json` in the working directory:
 
 | Key | Default | Notes |
 | --- | --- | --- |
-| `apiKey` | â€” | Stored locally; never returned by the API (only a mask) |
+| `apiKey` | — | Stored locally; never returned by the API (only a mask) |
 | `allianceName` | `Cerberus` | Powers `\(alliance)` |
-| `allianceId` | â€” | Powers `\(alliance_url)` |
-| `publicBaseUrl` | â€” | Origin for tracking links; blank disables them |
+| `allianceId` | — | Powers `\(alliance_url)` |
+| `publicBaseUrl` | — | Origin for tracking links; blank disables them |
 | `messageSubject` | Cerberus subject | Tokens supported |
 | `messageHTML` | Cerberus message | Tokens supported |
 | `analyticsEnabled` | `false` | Local open/click tracking |
-| `updatePeriodMilliseconds` | `180000` | Sweep cadence, clamped to 1â€“60 min |
-| `queueTime` | `300000` | Queue window, clamped to 1â€“60 min |
+| `updatePeriodMilliseconds` | `180000` | Sweep cadence, clamped to 1–60 min |
+| `queueTime` | `300000` | Queue window, clamped to 1–60 min |
 
 The `state.json` file holds only the relay on/off switch.
 
@@ -163,7 +163,7 @@ The `state.json` file holds only the relay on/off switch.
 | `POST` | `/api/queue/clear` | Drop the in-memory queue |
 | `GET` | `/api/campaigns` | Campaigns with opens, clicks, and rates |
 | `POST` | `/api/campaigns` | `{name}` create a campaign |
-| `GET` | `/t/p/:id.gif` | 1Ã—1 tracking pixel |
+| `GET` | `/t/p/:id.gif` | 1×1 tracking pixel |
 | `GET` | `/t/l/:id` | Click redirect |
 
 ## Privacy
@@ -182,12 +182,12 @@ endpoints itself:
 
 Lazarus is built to stay inside the game's automated-recruitment rules:
 
-- **Unaligned only** â€” `alliance_id` is `null`/`0` before a nation is queued,
+- **Unaligned only** — `alliance_id` is `null`/`0` before a nation is queued,
   and checked again immediately before sending.
-- **New nations only** â€” founded within the last 24 hours and score â‰¤ 50.
-- **60-hour cooldown** â€” persisted per nation id in `recruitment_history.db`.
-- **One message per 1.5 seconds** â€” the queue serialises sends.
-- **No mass DMs, no scraping** â€” one in-game message per nation, no repeat.
+- **New nations only** — founded within the last 24 hours and score ≤ 50.
+- **60-hour cooldown** — persisted per nation id in `recruitment_history.db`.
+- **One message per 1.5 seconds** — the queue serialises sends.
+- **No mass DMs, no scraping** — one in-game message per nation, no repeat.
 
 Politics & War may change its API or rules. You are responsible for how your key
 is used.
@@ -214,7 +214,7 @@ repair and the rebrand:
 - **Configs merge over defaults**, so an older or partial `config.json` no
   longer produces `undefined` fields.
 - **Startup order is explicit**, so the first sweep uses the saved interval.
-- **The API key is never returned** â€” the dashboard only receives a mask.
+- **The API key is never returned** — the dashboard only receives a mask.
 - **Dependencies and toolchain are current**: Express 4.21, TypeScript 5.7,
   Node 20 target, `pkg`/Node 12 packaging removed, Docker added.
 - **Tests and lint**: 36 tests across the relay, config, database, and HTTP
