@@ -36,6 +36,8 @@ the **Cerberus** alliance from *Mass Effect 2*.
   inside the window, even across restarts.
 - **Composes in lore**: subject and HTML body with `\(nation)`, `\(leader)`,
   `\(alliance)`, and `\(alliance_url)` tokens, a live preview, and a test send.
+  Source newlines are collapsed before sending, because P&W renders each one as
+  a line break (and turns indentation into double spacing).
 - **Tracks opens and clicks locally** — your own pixel and redirect, no third
   party. Campaigns roll up sends, opens, clicks, and rates.
 - **Stays out of the way**: one Node process, one dashboard, one data directory
@@ -221,8 +223,8 @@ repair and the rebrand:
 - **The API key is never returned** — the dashboard only receives a mask.
 - **Dependencies and toolchain are current**: Express 4.21, TypeScript 5.7,
   Node 20 target, `pkg`/Node 12 packaging removed, Docker added.
-- **Tests and lint**: 45 tests across the relay, config, database, and HTTP
-  surface; ESLint configured for TypeScript.
+- **Tests and lint**: 51 tests across the relay, config, database, HTML
+  compaction, and HTTP surface; ESLint configured for TypeScript.
 
 ## Development
 

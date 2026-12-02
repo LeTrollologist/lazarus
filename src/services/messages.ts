@@ -3,6 +3,7 @@ import superagent from 'superagent';
 import {Message, MessageTarget, Nation, QueuedNation, SendResult} from '../interfaces/types';
 import {MESSAGE_COOLDOWN_MS, SUBJECT_LIMIT} from '../config/defaults';
 import {customizeMessage} from '../utilities/templating';
+import {compactHtml} from '../utilities/html';
 import analytics from './analytics';
 import database from './database';
 import state from './state';
@@ -176,6 +177,10 @@ class Messages {
       dLog(`Tracking could not be applied: ${String(error)}`);
       return html;
     });
+
+    // P&W turns every source newline into a <br>; collapse indentation so the
+    // message renders as authored instead of double-spaced.
+    html = compactHtml(html);
 
     dLog(`Sending to ${target.nation} (#${target.nation_id})`);
 
