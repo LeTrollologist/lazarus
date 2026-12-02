@@ -58,14 +58,6 @@ def tracked(draw: ImageDraw.ImageDraw, xy, text, fnt, fill, tracking=0.0, anchor
     return total
 
 
-def grid(draw: ImageDraw.ImageDraw, size, step=40, color=(255, 255, 255, 6)):
-    width, height = size
-    for x in range(0, width, step):
-        draw.line([(x, 0), (x, height)], fill=color, width=1)
-    for y in range(0, height, step):
-        draw.line([(0, y), (width, y)], fill=color, width=1)
-
-
 def starfield(image: Image.Image, count=220, seed=7):
     rng = random.Random(seed)
     draw = ImageDraw.Draw(image)
@@ -125,8 +117,6 @@ def make_banner():
         banner, radial_glow((width, height), (270, 210), 340, ORANGE, peak_alpha=70)
     )
 
-    grid_draw = ImageDraw.Draw(banner)
-    grid(grid_draw, (width, height), step=40, color=(255, 255, 255, 5))
     starfield(banner)
 
     draw = ImageDraw.Draw(banner)
@@ -166,7 +156,8 @@ def make_banner():
             (*GRAY, 220), tracking=3, anchor="rs")
 
     banner.convert("RGB").save(os.path.join(DOCS, "banner.png"), optimize=True)
-    print("wrote docs/banner.png")
+    banner.convert("RGB").save(os.path.join(PUBLIC, "banner.png"), optimize=True)
+    print("wrote docs/banner.png and public/brand/banner.png")
 
 
 def main():
