@@ -1,37 +1,32 @@
-import {promises} from 'dns';
+import {lookup} from 'dns/promises';
 import {hostname} from 'os';
 import open from 'open';
+
 import state from './state';
-import debugLog from '../utilities/debugLog';
+import {BRAND} from '../brand';
 
 /**
- * Gets the local IP address of a computer
+ * Prints the addresses the dashboard is reachable on and, unless suppressed,
+ * opens the local one in the default browser.
  */
-async function getLocalIPAddress() {
-  const res = await promises.lookup(hostname(), {}).catch((e) => {
-    console.error(e);
-  });
+export async function announce(): Promise<void> {
+  const localUrl = `http://localhost:${state.port}`;
 
-  if (!res) return false;
+  console.log(`\n  Dashboard: ${localUrl}`);
 
-  return res.address;
-}
+  if (state.host === '0.0.0.0' || state.host === '::') {
+    const address = await lookup(hostname()).then((result) => result.address).catch(() => null);
+    if (address) console.log(`  LAN:       http://${address}:${state.port}`);
+  }
 
-/**
- * Logs out the ways to access Bar 3
- */
-async function logAddresses() {
-  const localIP = await getLocalIPAddress();
+  if (state.debug || state.headless) {
+    console.log('  Browser auto-open disabled (--debug or --headless).');
+    return;
+  }
 
-  console.log(`Access Bar 3 on this computer, go to: http://localhost:${state.port}`);
-  if (localIP) console.log(`Access Bar 3 on your Home Network, go to: http://${localIP}:${state.port}/`);
-}
-
-// log to the user where to access the website and open it locally
-logAddresses();
-
-if (!state.debug && !state.headless) {
-  open(`http://localhost:${state.port}`);
-} else {
-  debugLog('Skipping auto-open. Don\'t use --debug or --headless to enable it.');
+  try {
+    await open(localUrl);
+  } catch (error) {
+    console.error(`  Could not open a browser for ${BRAND.name}:`, error);
+  }
 }

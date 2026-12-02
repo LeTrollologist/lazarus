@@ -1,159 +1,198 @@
-import {Config, NationAPICall} from '../interfaces/types';
-import {readFileSync, writeFileSync, statSync} from 'fs';
+import {readFileSync, statSync, writeFileSync, existsSync} from 'fs';
 import {join, resolve} from 'path';
 
-const packageRaw = readFileSync(join(__dirname, '../../..', './package.json'));
-const packageJson = JSON.parse(packageRaw.toString());
+import {ApiQuota, Config} from '../interfaces/types';
+import {createDefaultConfig, mergeConfig} from '../config/defaults';
+import {packageManifest} from '../utilities/paths';
+
+const DEFAULT_PORT = 8055;
+
+interface SweepStatus {
+  at: number | null;
+  found: number;
+  queued: number;
+  error: string | null;
+}
 
 /**
- * Handles the state across Bar 3
+ * Owns process-wide configuration and runtime state.
  */
 class StateHandler {
-  public config = new Config();
-  public requestsMax = 0;
-  public requestsUsed = 0;
+  public config: Config = createDefaultConfig();
   public isApplicationOn = false;
-  public nationIDCache: number[] = [];
   public isSetup = false;
   public debug = false;
   public headless = false;
-  public port = 8055;
+  public port = DEFAULT_PORT;
+  public host = '127.0.0.1';
   public workingDir = process.cwd();
-  public serverVersion = packageJson.version;
+  public serverVersion = packageManifest().version ?? '0.0.0';
+  public apiQuota: ApiQuota = {used: 0, max: 0, remaining: 0, resetAfterSeconds: 0};
+  public lastSweep: SweepStatus = {at: null, found: 0, queued: 0, error: null};
+  public nationIDCache: number[] = [];
 
   /**
-   * Loads the config and state (to be called during initial startup)
+   * Loads config and application state from the working directory.
+   * Safe to call more than once; missing files are not an error.
    */
-  initState() {
+  initState(): void {
     this.loadConfig();
     this.loadApplicationState();
   }
 
   /**
-   * Updates the configuration
-   * @param {Config} config The new config
+   * Persists and activates a configuration. Values are merged and clamped so a
+   * malformed request can never corrupt the stored config.
    */
-  writeConfig(config: Config) {
-    this.config = config;
+  writeConfig(config: Config): Config {
+    const merged = mergeConfig(config);
+    this.config = merged;
+    this.isSetup = merged.apiKey.length > 0;
+
     try {
-      writeFileSync(join(this.workingDir, './config.json'), JSON.stringify(config));
-      this.isSetup = true;
-    } catch {
-      console.error('Can\'t write config!');
+      writeFileSync(join(this.workingDir, 'config.json'), JSON.stringify(merged, null, 2));
+    } catch (error) {
+      console.error('Cannot write config.json:', error);
     }
+
+    return merged;
   }
 
-  /**
-   * Writes parts of the current state to a file
-   */
-  writeApplicationState() {
+  /** Persists only the on/off switch. */
+  writeApplicationState(): void {
     try {
-      writeFileSync(join(this.workingDir, './state.json'), JSON.stringify({
+      writeFileSync(join(this.workingDir, 'state.json'), JSON.stringify({
         isApplicationOn: this.isApplicationOn,
       }));
-    } catch {
-      console.error('Can\'t write state!');
+    } catch (error) {
+      console.error('Cannot write state.json:', error);
     }
   }
 
-  /**
-   * Load application state
-   */
-  loadApplicationState() {
+  private loadApplicationState(): void {
     try {
-      const rawConfig = readFileSync(join(this.workingDir, './state.json')).toString();
-      this.isApplicationOn = JSON.parse(rawConfig).isApplicationOn;
+      const raw = readFileSync(join(this.workingDir, 'state.json'), 'utf8');
+      const parsed = JSON.parse(raw) as {isApplicationOn?: unknown};
+      this.isApplicationOn = parsed.isApplicationOn === true;
     } catch {
-      console.error('Can\'t load state!');
+      // First run: relay starts switched off.
+      this.isApplicationOn = false;
     }
   }
 
-  /**
-   * Loads the config from the JSON file.
-   */
-  private loadConfig() {
+  private loadConfig(): void {
+    const configPath = join(this.workingDir, 'config.json');
+
+    if (!existsSync(configPath)) {
+      this.config = createDefaultConfig();
+      this.isSetup = false;
+      return;
+    }
+
     try {
-      const rawConfig = readFileSync(join(this.workingDir, './config.json')).toString();
-      this.config = JSON.parse(rawConfig);
-      this.isSetup = true;
-    } catch {
-      console.error('Can\'t load raw config!');
+      const raw = readFileSync(configPath, 'utf8');
+      this.config = mergeConfig(JSON.parse(raw));
+      this.isSetup = this.config.apiKey.length > 0;
+    } catch (error) {
+      console.error('Cannot read config.json; falling back to defaults:', error);
+      this.config = createDefaultConfig();
       this.isSetup = false;
     }
   }
 
-  /**
-   * Updates the API details
-   * @param {number} requestsMax The max number of requests for an account
-   * @param {number} requestsUsed The used number of requests for an account
-   */
-  updateCurrentAPIDetails(requestsMax: number, requestsUsed: number) {
-    this.requestsMax = requestsMax;
-    this.requestsUsed = requestsUsed;
-  }
-
-  /**
-   * Turns the application on or off
-   * @param {boolean} isOn Turn the application on or not
-   */
-  setApplicationOn(isOn: boolean) {
-    this.isApplicationOn = isOn;
+  /** Turns the sweep loop on or off. */
+  setApplicationOn(isOn: boolean): void {
+    this.isApplicationOn = Boolean(isOn);
     this.writeApplicationState();
-    console.log(`Set application state to ${isOn ? 'on' : 'off'}`);
   }
 
-  /**
-   * Updates the nation id cache
-   * @param {NationAPICall.Nation[]} nations recieved array of nations
-   */
-  updateNationIDCache(nations: NationAPICall.Nation[]) {
-    this.nationIDCache = [];
+  /** Records the API quota reported by the most recent P&W response. */
+  updateApiQuota(quota: Partial<ApiQuota>): void {
+    const max = Number(quota.max ?? this.apiQuota.max ?? 0);
+    const remaining = Number(quota.remaining ?? this.apiQuota.remaining ?? 0);
 
-    let nation;
-    for (nation of nations) {
-      this.nationIDCache.push(nation.nation_id);
+    this.apiQuota = {
+      max,
+      remaining,
+      used: quota.used ?? Math.max(0, max - remaining),
+      resetAfterSeconds: quota.resetAfterSeconds ?? 0,
+    };
+  }
+
+  /** Stores the result of the most recent nation sweep. */
+  markSweep(result: {found: number; queued: number; error?: string | null}): void {
+    this.lastSweep = {
+      at: Date.now(),
+      found: result.found,
+      queued: result.queued,
+      error: result.error ?? null,
+    };
+  }
+
+  /** The origin used for tracking pixels and redirect links. */
+  publicBaseUrl(): string {
+    const configured = this.config.publicBaseUrl.trim().replace(/\/+$/, '');
+    if (configured) return configured;
+    return `http://localhost:${this.port}`;
+  }
+
+  /** True when tracking can actually be reached by a message recipient. */
+  hasPublicBaseUrl(): boolean {
+    const configured = this.config.publicBaseUrl.trim();
+    return /^https?:\/\//i.test(configured) && !/localhost|127\.0\.0\.1|0\.0\.0\.0/i.test(configured);
+  }
+
+  /** Human-readable problems surfaced in the dashboard. */
+  warnings(): string[] {
+    const warnings: string[] = [];
+
+    if (!this.config.apiKey) warnings.push('No Politics & War API key is configured.');
+    if (this.config.analyticsEnabled && !this.config.publicBaseUrl) {
+      warnings.push('Telemetry is on but no public base URL is set; tracking is skipped.');
+    } else if (this.config.analyticsEnabled && !this.hasPublicBaseUrl()) {
+      warnings.push('Telemetry is on but the public base URL is not reachable from the internet.');
     }
+    if (this.config.publicBaseUrl && !/^https?:\/\//i.test(this.config.publicBaseUrl)) {
+      warnings.push('Public base URL must start with http:// or https://.');
+    }
+
+    return warnings;
   }
 
-  /**
-   * Sets debug mode on or off
-   * @param {boolean} debugModeOn Whether or not to turn debug mode on
-   */
-  setDebugMode(debugModeOn: boolean) {
-    this.debug = debugModeOn;
+  setDebugMode(value: boolean): void {
+    this.debug = value;
   }
 
-  /**
-   * Sets headless mode on or off
-   * @param {boolean} headlessModeOn The new value of headless mode with true being on
-   */
-  setHeadlessMode(headlessModeOn: boolean) {
-    this.headless = headlessModeOn;
+  setHeadlessMode(value: boolean): void {
+    this.headless = value;
   }
 
-  /**
-   * Sets the port that the UI is accessed on
-   * @param {number} port The port as a number
-   */
-  setPort(port: number) {
+  setPort(port: number): void {
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      throw new Error(`Invalid port: ${port}`);
+    }
     this.port = port;
   }
 
-  /**
-   * Sets the working directory
-   * @param {string} dir The working directory to change to (supports relative paths)
-   * @throws Error will be thrown if path doesn't exist or is not a directory
-   */
-  setWorkingDir(dir: string) {
-    const newWorkingDir = resolve(process.cwd(), dir);
+  setHost(host: string): void {
+    if (!host.trim()) throw new Error('Host cannot be empty');
+    this.host = host.trim();
+  }
 
-    // statSync throws error if invalid path; we throw error if path is not a directory
-    if (statSync(newWorkingDir).isDirectory()) {
-      this.workingDir = newWorkingDir;
-    } else {
-      throw new Error('Not a directory');
+  /**
+   * Changes the directory holding config.json, state.json and the databases.
+   * @throws when the path does not exist or is not a directory.
+   */
+  setWorkingDir(dir: string): void {
+    const next = resolve(process.cwd(), dir);
+
+    if (!statSync(next).isDirectory()) {
+      throw new Error(`Not a directory: ${next}`);
     }
+
+    this.workingDir = next;
   }
 }
 
 export default new StateHandler();
+export {DEFAULT_PORT};

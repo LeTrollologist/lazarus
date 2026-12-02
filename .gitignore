@@ -4,15 +4,16 @@ node_modules
 #Built files
 build
 
-#Binaries to be distributed
-dist
-
 #Runtime files
 config.json
 state.json
 
 # databases
 *.db
+*.db~
 
-#built web files
-public/
+# local npm cache (never commit)
+.npm-cache/
+
+# local screenshots / scratch
+.tmp/

@@ -1,125 +1,182 @@
 import Datastore from 'nedb';
-import {CampaignAnalytics} from '../interfaces/analytics';
-import debugLog from '../utilities/debugLog';
+import {join} from 'path';
+
+import {Campaign, RecruitmentHistoryEntry} from '../interfaces/analytics';
+
+/** Maximum read timestamps kept per pixel/link. */
+const MAX_READ_HISTORY = 500;
 
 /**
- * Manages anything to do with saving data to databases
+ * Thin promise wrapper around the two NeDB collections.
+ *
+ * NeDB is callback-based and loads asynchronously, which the upstream server
+ * raced on. `init()` resolves only after both files are loaded, and the HTTP
+ * server waits for it before accepting requests.
  */
 class DatabaseService {
-  private analyticsDB!: Datastore;
-  private analyticsDBLoaded = false;
-  private recruitmentHistoryDB!: Datastore;
+  private campaigns!: Datastore<Campaign>;
+  private history!: Datastore<RecruitmentHistoryEntry>;
+  private ready: Promise<void> | null = null;
+  private dir = '';
 
-  /**
-   * Sets up the databases for use
-   */
-  constructor() {
-    this.analyticsDB = new Datastore({
-      filename: 'analytics.db',
-      autoload: true,
-      onload: () => this.analyticsDBLoaded = true,
+  /** Opens (or creates) the databases inside `dir`. Idempotent. */
+  init(dir: string): Promise<void> {
+    if (this.ready) return this.ready;
+
+    this.dir = dir;
+    this.campaigns = new Datastore<Campaign>({
+      filename: join(dir, 'lazarus.db'),
+      autoload: false,
+    });
+    this.history = new Datastore<RecruitmentHistoryEntry>({
+      filename: join(dir, 'recruitment_history.db'),
+      autoload: false,
     });
 
-    debugLog('loading databases.');
-
-    this.recruitmentHistoryDB = new Datastore({
-      filename: 'recruitment_history.db',
-      autoload: true,
-    });
+    this.ready = Promise.all([load(this.campaigns), load(this.history)]).then(() => undefined);
+    return this.ready;
   }
 
-  /**
-   * Saves updated analytics about a specific campaign
-   * @param {CampaignAnalytics} analytics The analytics of a campaign
-   * @param {string} name The name of the campaign
-   */
-  async saveCampaignAnalytics(analytics: CampaignAnalytics, name: string): Promise<undefined> {
-    debugLog(`saving campaign analytics for ${name}`);
-
-    return await new Promise((resolve, reject) => {
-      this.analyticsDB.update({name: name}, analytics, {upsert: true}, (err) => {
-        if (err) {
-          reject(err);
-          return;
-        }
-
-        resolve(undefined);
-      });
-    });
+  /** Resolves once both datastores are usable. */
+  async whenReady(): Promise<void> {
+    if (!this.ready) throw new Error('Database has not been initialised');
+    await this.ready;
   }
 
-  /**
-   * Get's info about a campaign
-   * @param {string} name The name of the campaign to retrieve
-   */
-  async getCampaignAnalytics(name: string): Promise<CampaignAnalytics | null> {
-    return await new Promise((resolve, reject) => {
-      this.analyticsDB.findOne({name: name}, (err, doc) => {
-        if (err) reject(err);
-        resolve(doc);
-      });
-    });
+  get directory(): string {
+    return this.dir;
   }
 
-  /**
-   * Get's info about the current, latest campaign
-   */
-  async getLatestCampaign(): Promise<CampaignAnalytics | null> {
-    return await new Promise((resolve, reject) => {
-      this.analyticsDB.find({}).sort({createdTime: -1}).limit(1).exec((err, docs) => {
-        if (err) reject(err);
-        resolve(docs[0] || null);
-      });
-    });
-  }
+  // ---------------------------------------------------------------- campaigns
 
-  /**
-   * Returns all stored campaigns
-   * @return {CampaignAnalytics[]} Each of the campaigns
-   */
-  getAllCampaigns(): CampaignAnalytics[] {
-    return this.analyticsDB.getAllData().sort((a, b) => a.createdTime - b.createdTime);
-  }
-
-  /**
-   * Records that a nation was sent a recruitment message
-   * @param {number} nationId The nation ID
-   * @param {number} timestamp Timestamp in ms (defaults to Date.now())
-   */
-  async recordMessagedNation(nationId: number, timestamp: number = Date.now()): Promise<void> {
-    return await new Promise((resolve, reject) => {
-      this.recruitmentHistoryDB.update(
-          {nationId},
-          {nationId, lastMessagedAt: timestamp},
+  async saveCampaign(campaign: Campaign): Promise<void> {
+    await this.whenReady();
+    await new Promise<void>((resolve, reject) => {
+      this.campaigns.update(
+          {name: campaign.name},
+          campaign,
           {upsert: true},
-          (err) => {
-            if (err) {
-              reject(err);
-              return;
-            }
-            resolve();
-          },
+          (error) => error ? reject(error) : resolve(),
       );
     });
   }
 
-  /**
-   * Checks if a nation was messaged within the cooldown window (default 60 hours per P&W rules)
-   * @param {number} nationId The nation ID
-   * @param {number} cooldownMs Cooldown duration in ms (default 60 hours)
-   * @return {Promise<boolean>} True if messaged within cooldown window
-   */
-  async wasNationMessagedRecently(
-      nationId: number,
-      cooldownMs: number = 60 * 60 * 60 * 1000,
-  ): Promise<boolean> {
-    return await new Promise((resolve, reject) => {
-      this.recruitmentHistoryDB.findOne({nationId}, (err, doc: {lastMessagedAt?: number} | null) => {
-        if (err) {
-          reject(err);
+  async getCampaigns(): Promise<Campaign[]> {
+    await this.whenReady();
+    return await new Promise<Campaign[]>((resolve, reject) => {
+      this.campaigns.find({}).sort({createdTime: 1}).exec((error, docs: Campaign[]) => {
+        if (error) {
+          reject(error);
           return;
         }
-        if (!doc || !doc.lastMessagedAt) {
+        resolve(docs);
+      });
+    });
+  }
+
+  async getCampaign(name: string): Promise<Campaign | null> {
+    await this.whenReady();
+    return await new Promise<Campaign | null>((resolve, reject) => {
+      this.campaigns.findOne({name}, (error, doc: Campaign | null) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        resolve(doc ?? null);
+      });
+    });
+  }
+
+  async getLatestCampaign(): Promise<Campaign | null> {
+    await this.whenReady();
+    return await new Promise<Campaign | null>((resolve, reject) => {
+      this.campaigns.find({}).sort({createdTime: -1}).limit(1).exec((error, docs: Campaign[]) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        resolve(docs[0] ?? null);
+      });
+    });
+  }
+
+  async findCampaignByPixel(pixelId: string): Promise<Campaign | null> {
+    await this.whenReady();
+    return await new Promise<Campaign | null>((resolve, reject) => {
+      this.campaigns.findOne({'messagePixel.id': pixelId}, (error, doc: Campaign | null) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        resolve(doc ?? null);
+      });
+    });
+  }
+
+  async findCampaignByLink(linkId: string): Promise<Campaign | null> {
+    await this.whenReady();
+    return await new Promise<Campaign | null>((resolve, reject) => {
+      this.campaigns.findOne({'links.id': linkId}, (error, doc: Campaign | null) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        resolve(doc ?? null);
+      });
+    });
+  }
+
+  /** Appends a read timestamp to a pixel and persists the campaign. */
+  async recordPixelRead(campaign: Campaign, timestamp = Date.now()): Promise<number> {
+    campaign.messagePixel.readCount += 1;
+    campaign.messagePixel.readHistory.push(timestamp);
+    campaign.messagePixel.readHistory = campaign.messagePixel.readHistory.slice(-MAX_READ_HISTORY);
+    await this.saveCampaign(campaign);
+    return campaign.messagePixel.readCount;
+  }
+
+  /** Appends a click timestamp to a link and persists the campaign. */
+  async recordLinkRead(
+      campaign: Campaign,
+      linkId: string,
+      timestamp = Date.now(),
+  ): Promise<Campaign['links'][number] | null> {
+    const link = campaign.links.find((candidate) => candidate.id === linkId);
+    if (!link) return null;
+
+    link.readCount += 1;
+    link.readHistory.push(timestamp);
+    link.readHistory = link.readHistory.slice(-MAX_READ_HISTORY);
+
+    await this.saveCampaign(campaign);
+    return link;
+  }
+
+  // ------------------------------------------------------- recruitment history
+
+  /** Records that a nation received a message, starting its cooldown. */
+  async recordMessagedNation(nationId: number, timestamp = Date.now()): Promise<void> {
+    await this.whenReady();
+    await new Promise<void>((resolve, reject) => {
+      this.history.update(
+          {nationId},
+          {nationId, lastMessagedAt: timestamp},
+          {upsert: true},
+          (error) => error ? reject(error) : resolve(),
+      );
+    });
+  }
+
+  /** True when the nation was messaged inside the cooldown window. */
+  async wasNationMessagedRecently(nationId: number, cooldownMs: number): Promise<boolean> {
+    await this.whenReady();
+    return await new Promise<boolean>((resolve, reject) => {
+      this.history.findOne({nationId}, (error, doc: RecruitmentHistoryEntry | null) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        if (!doc?.lastMessagedAt) {
           resolve(false);
           return;
         }
@@ -127,6 +184,46 @@ class DatabaseService {
       });
     });
   }
+
+  /** Number of distinct nations messaged in the last 24 hours. */
+  async countMessagedSince(since: number): Promise<number> {
+    await this.whenReady();
+    return await new Promise<number>((resolve, reject) => {
+      this.history.count({lastMessagedAt: {$gte: since}}, (error, count: number) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        resolve(count);
+      });
+    });
+  }
+
+  /** Drops history older than the P&W cooldown window; keeps the file small. */
+  async pruneHistory(olderThanMs: number): Promise<number> {
+    await this.whenReady();
+    return await new Promise<number>((resolve, reject) => {
+      this.history.remove(
+          {lastMessagedAt: {$lt: Date.now() - olderThanMs}},
+          {multi: true},
+          (error, removed: number) => error ? reject(error) : resolve(removed),
+      );
+    });
+  }
+
+  /** Compacts both datafiles (called on shutdown). */
+  async compact(): Promise<void> {
+    if (!this.ready) return;
+    await this.ready;
+    this.campaigns.persistence.compactDatafile();
+    this.history.persistence.compactDatafile();
+  }
+}
+
+function load(datastore: Datastore<unknown>): Promise<void> {
+  return new Promise((resolve, reject) => {
+    datastore.loadDatabase((error) => error ? reject(error) : resolve());
+  });
 }
 
 export default new DatabaseService();

@@ -1,23 +1,29 @@
 module.exports = {
-  'env': {
-    'es2020': true,
-    'node': true,
+  root: true,
+  env: {
+    es2022: true,
+    node: true,
   },
-  'extends': [
-    'google',
+  parser: '@typescript-eslint/parser',
+  parserOptions: {
+    ecmaVersion: 2022,
+    sourceType: 'module',
+  },
+  plugins: ['@typescript-eslint'],
+  extends: [
+    'eslint:recommended',
     'plugin:@typescript-eslint/recommended',
   ],
-  'parser': '@typescript-eslint/parser',
-  'parserOptions': {
-    'ecmaVersion': 11,
-    'sourceType': 'module',
-  },
-  'plugins': [
-    '@typescript-eslint',
-  ],
-  'rules': {
+  ignorePatterns: ['build/', 'node_modules/', 'public/', 'scripts/'],
+  rules: {
+    // The relay logs to stdout on purpose; it is a single-process tool.
+    'no-console': 'off',
     'max-len': 'off',
-    'camelcase': 'off', // Because of the P&W API
-    'new-cap': 'off',
+    // P&W's API is snake_case.
+    'camelcase': 'off',
+    // Test doubles and parsed JSON are genuinely untyped.
+    '@typescript-eslint/no-explicit-any': 'off',
+    '@typescript-eslint/no-unused-vars': ['error', {argsIgnorePattern: '^_'}],
+    'no-unused-vars': 'off',
   },
 };

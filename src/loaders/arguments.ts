@@ -1,50 +1,89 @@
-import state from '../services/state';
-import dLog from '../utilities/debugLog';
-import yargs from 'yargs/yargs';
+import yargs from 'yargs';
+import {hideBin} from 'yargs/helpers';
 import chalk from 'chalk';
 
-const argv = yargs(process.argv)
-    .option('debug', {
-      alias: 'd',
-      type: 'boolean',
-      description: 'Run with debug logging and skip opening web browser',
-    })
-    .option('headless', {
-      alias: 'h',
-      type: 'boolean',
-      description: 'skip opening web browser',
-    })
-    .option('port', {
-      alias: 'p',
-      type: 'number',
-      description: 'Change the port to access the ui',
-    })
-    .option('workingdir', {
-      alias: 'w',
-      type: 'string',
-      description: 'Change the working directory where config and state is stored',
-    }).argv;
+import state from '../services/state';
+import {BRAND} from '../brand';
 
-if (argv.workingdir) {
-  try {
-    state.setWorkingDir(argv.workingdir);
-    console.log(chalk.green('Config dir override:'), state.workingDir);
-  } catch {
-    console.log(chalk.red('Invalid working directory provided, defaulting to:'), state.workingDir);
+/**
+ * Parses CLI flags into the shared state object.
+ *
+ * The working directory is applied first because everything else (config,
+ * state, databases) is relative to it.
+ */
+export function parseArguments(argv: string[] = hideBin(process.argv)): void {
+  const parsed = yargs(argv)
+      .scriptName('lazarus')
+      .usage(`${BRAND.wordmark} — ${BRAND.tagline} for ${BRAND.allianceNetwork}`)
+      .option('debug', {
+        alias: 'd',
+        type: 'boolean',
+        default: false,
+        description: 'Verbose logs; also skips opening the browser',
+      })
+      .option('headless', {
+        alias: 'n',
+        type: 'boolean',
+        default: false,
+        description: 'Do not open the dashboard in a browser',
+      })
+      .option('port', {
+        alias: 'p',
+        type: 'number',
+        description: 'Port for the dashboard',
+      })
+      .option('host', {
+        alias: 'H',
+        type: 'string',
+        description: 'Interface to bind (use 0.0.0.0 to expose on the LAN)',
+      })
+      .option('workingdir', {
+        alias: 'w',
+        type: 'string',
+        description: 'Directory for config.json, state.json and the databases',
+      })
+      .strict()
+      .help()
+      .version(false)
+      .parseSync();
+
+  if (parsed.workingdir) {
+    try {
+      state.setWorkingDir(parsed.workingdir);
+      console.log(chalk.green('Working directory:'), state.workingDir);
+    } catch (error) {
+      console.error(chalk.red('Invalid --workingdir:'), (error as Error).message);
+      process.exit(1);
+    }
   }
-}
 
-if (argv.debug) {
-  state.setDebugMode(true);
-  dLog('Debugging logs are on!');
-}
+  if (parsed.debug) {
+    state.setDebugMode(true);
+    console.log('Debug logging enabled.');
+  }
 
-if (argv.headless) {
-  state.setHeadlessMode(true);
-  console.log('Headless mode enabled');
-}
+  if (parsed.headless) {
+    state.setHeadlessMode(true);
+    console.log('Headless mode enabled.');
+  }
 
-if (argv.port) {
-  state.setPort(argv.port);
-  console.log('Port overrided to '+argv.port);
+  if (typeof parsed.port === 'number') {
+    try {
+      state.setPort(parsed.port);
+      console.log(`Port set to ${state.port}.`);
+    } catch (error) {
+      console.error(chalk.red('Invalid --port:'), (error as Error).message);
+      process.exit(1);
+    }
+  }
+
+  if (parsed.host) {
+    try {
+      state.setHost(parsed.host);
+      console.log(`Binding to ${state.host}.`);
+    } catch (error) {
+      console.error(chalk.red('Invalid --host:'), (error as Error).message);
+      process.exit(1);
+    }
+  }
 }

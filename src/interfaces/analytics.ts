@@ -1,28 +1,30 @@
-export interface CampaignAnalytics {
-  sentCount: number;
-  name: string;
-  createdTime: number;
-  links: Link[];
-  messagePixel: Pixel;
-}
-
-export interface Pixel {
+/**
+ * Campaign and recruitment-history records.
+ *
+ * Tracking is local: a campaign owns its pixel and link ids, and reads are
+ * written straight back into the same document. Nothing leaves this server.
+ */
+export interface CampaignPixel {
   id: string;
-  auth: string;
   readCount: number;
   readHistory: number[];
 }
 
-export interface Link extends Pixel {
+export interface CampaignLink extends CampaignPixel {
   url: string;
 }
 
-export interface TrackingAnalytics {
-  readCount: number;
-  readTimeHistory: number[];
+export interface Campaign {
+  _id?: string;
+  name: string;
+  createdTime: number;
+  sentCount: number;
+  messagePixel: CampaignPixel;
+  links: CampaignLink[];
 }
 
-export interface CreatedTrackingObject {
-  id: string;
-  auth: string;
+export interface RecruitmentHistoryEntry {
+  _id?: string;
+  nationId: number;
+  lastMessagedAt: number;
 }

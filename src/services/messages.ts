@@ -1,242 +1,286 @@
-import {Message, NationAPICall, QueuedNation} from '../interfaces/types';
-import configHandler from './state';
-import SuperAgent from 'superagent';
-import dLog from '../utilities/debugLog';
-import {parse} from 'node-html-parser';
+import superagent from 'superagent';
+
+import {Message, MessageTarget, Nation, QueuedNation, SendResult} from '../interfaces/types';
+import {MESSAGE_COOLDOWN_MS} from '../config/defaults';
+import {customizeMessage} from '../utilities/templating';
 import analytics from './analytics';
-import debugLog from '../utilities/debugLog';
 import database from './database';
+import state from './state';
+import dLog from '../utilities/debugLog';
+
+const SEND_URL = 'https://politicsandwar.com/api/send-message/';
+const SEND_DELAY_MS = 1500;
+const MAX_QUEUE = 200;
+const MAX_ATTEMPTS = 3;
+const RETRY_DELAY_MS = 5 * 60 * 1000;
+const MAX_SENT_MESSAGES = 250;
+
+interface QueueEntry extends QueuedNation {
+  attempts: number;
+  nextAttemptAt: number;
+}
 
 /**
- * Sends, stores, and queues messages.
+ * The outbound side of the relay: composes, rate-limits, sends, and records.
  */
 class Messages {
   public sentMessages: Message[] = [];
-  private readonly maxSentMesssagesToStore = 250;
 
-  private queuedNations: QueuedNation[] = [];
+  private queue: QueueEntry[] = [];
+  private flushing = false;
 
-  /**
-   * Returns the hash of a string
-   * @param {string} str The string to hash
-   * @return {number} The hash of the string
-   */
-  private hashString(str: string) {
-    let hash = 0;
-    for (let i = 0; i < str.length; ++i) {
-      hash = (Math.imul(31, hash) + str.charCodeAt(i));
-    }
+  /** How many nations are waiting for their queue window. */
+  get queueSize(): number {
+    return this.queue.length;
+  }
 
-    return Math.abs(hash) | 0;
+  /** Read-only view for the dashboard. */
+  queueSnapshot() {
+    const now = Date.now();
+    return this.queue.map((entry) => ({
+      nation_id: entry.nation.nation_id,
+      nation: entry.nation.nation,
+      leader: entry.nation.leader,
+      score: entry.nation.score,
+      queuedAt: entry.timeQueued,
+      dueAt: entry.timeQueued + state.config.queueTime,
+      attempts: entry.attempts,
+      ready: entry.nextAttemptAt <= now,
+    }));
   }
 
   /**
-   * Sends a message to a nation using your current config
-   * @param {NationAPICall.Nation} nation The nation that you want to send the message to
+   * Adds a nation to the send queue. Already-queued nations are ignored.
+   * @return true when the nation was newly queued.
    */
-  public async sendMessage(nation: NationAPICall.Nation | { nation_id: number; nation: string; leader: string; }) {
-    const config = configHandler.config;
-
-    if ('alliance_id' in nation && Number(nation.alliance_id) !== 0) {
-      dLog(`Skipping ${nation.nation} (${nation.nation_id}): nation is in an alliance.`);
-      const blocked = new Message();
-      blocked.nation = nation;
-      blocked.successful = false;
-      blocked.error = 'Cannot send automated recruitment message to a nation in an alliance.';
-      return blocked;
+  enqueue(nation: Nation): boolean {
+    if (this.queue.some((entry) => entry.nation.nation_id === nation.nation_id)) return false;
+    if (this.queue.length >= MAX_QUEUE) {
+      dLog(`Queue is full (${MAX_QUEUE}); dropping ${nation.nation}.`);
+      return false;
     }
 
-    const messagedRecently = await database.wasNationMessagedRecently(nation.nation_id).catch(() => false);
-    if (messagedRecently) {
-      dLog(`Skipping ${nation.nation} (${nation.nation_id}): messaged within the last 60 hours.`);
-      const blocked = new Message();
-      blocked.nation = nation;
-      blocked.successful = false;
-      blocked.error = 'Nation was already messaged within the 60-hour cooldown.';
-      return blocked;
-    }
-
-    dLog(`sending message to ${nation.nation}`);
-
-    let messageHTML = this.customizeMessage(config.messageHTML, nation);
-    const subject = this.customizeMessage(config.messageSubject, nation);
-
-    dLog('Customizing message', `Old: ${config.messageHTML}`, `New: ${messageHTML}`);
-    dLog('Customizing subject', `Old: ${config.messageSubject}`, `New: ${subject}`);
-
-    if (config.analyticsEnabled) {
-      await analytics.incrementSendMessageCount().catch((e) => {
-        dLog(`Can\'t increment sent count for analytics campaign, ${e}`);
-      });
-
-      dLog(`embeding pixel tracker and replacing links with tracking links...`);
-
-      const trackedMessage = await this.addTracking(messageHTML, this.hashString(nation.leader).toString()).catch();
-      if (trackedMessage) messageHTML = trackedMessage;
-    }
-
-    dLog(`Finished adding tracking for analytics`);
-
-    const thisMessage = new Message();
-
-    thisMessage.nation = nation;
-    this.addMessageToSentMessages(thisMessage);
-
-    dLog('Added message to sent messages');
-
-    let error = '';
-
-    const res = await SuperAgent.post('https://politicsandwar.com/api/send-message/')
-        .set('Content-Type', 'xxx-application/x-www-form-urlencoded')
-        .accept('json')
-        .type('form')
-        .send({
-          key: config.apiKey,
-          to: nation.nation_id,
-          subject: subject,
-          message: messageHTML,
-        })
-        .then()
-        .catch((e) => {
-          console.error(e);
-          error = e;
-        });
-
-    dLog('Sent message with API');
-
-    thisMessage.sentTimeMilliseconds = Date.now();
-
-    if (!res) {
-      thisMessage.successful = false;
-      thisMessage.error = error;
-      return thisMessage;
-    }
-
-    const resJson = res.body;
-
-    if (!resJson.success) {
-      dLog('API returns the message was not sent successfully.');
-      thisMessage.successful = false;
-      thisMessage.error = resJson.general_message;
-      return thisMessage;
-    }
-
-    thisMessage.successful = true;
-    await database.recordMessagedNation(nation.nation_id).catch((e) => {
-      dLog(`Failed to record recruitment history for ${nation.nation_id}: ${e}`);
+    this.queue.push({
+      nation,
+      timeQueued: Date.now(),
+      attempts: 0,
+      nextAttemptAt: Date.now() + state.config.queueTime,
     });
 
-    console.log(`Sent message to ${nation.nation}.`);
+    console.log(`Queued ${nation.nation} (#${nation.nation_id}).`);
+    return true;
+  }
 
-    return thisMessage;
+  /** Empties the queue (used by the dashboard's "clear queue" action). */
+  clearQueue(): number {
+    const count = this.queue.length;
+    this.queue = [];
+    return count;
   }
 
   /**
-   * Embeds the analytics tracking pixel and replaces links with tracked ones
-   * @param {string} messageHTML The input message before tracking
-   * @param {string} user A user idenitfier to track with
-   * @return {Promise<string>} The trackable message html
+   * Sends every queued nation whose window has elapsed.
+   * Retries transient failures up to MAX_ATTEMPTS; drops permanent ones.
    */
-  private async addTracking(messageHTML: string, user?: string): Promise<string> {
-    const parsedMessage = parse(messageHTML);
+  async flushQueue(): Promise<void> {
+    if (this.flushing) return;
+    this.flushing = true;
 
-    const allLinks = parsedMessage.querySelectorAll('a');
+    try {
+      const now = Date.now();
+      const due = this.queue.filter((entry) => entry.nextAttemptAt <= now);
 
-    for (const link of allLinks) {
-      if (link.hasAttribute('href')) {
-        const beforeLink = link.getAttribute('href');
-        if (!beforeLink) continue;
+      for (const entry of due) {
+        const result = await this.sendMessage(entry.nation);
+        const permanent = isPermanentFailure(result.error);
 
-        const trackedLink = await analytics.urlToShortLink(beforeLink, user).catch();
-        if (!trackedLink) {
-          debugLog(`Failed to get tracked link for ${beforeLink}`);
+        if (result.ok || permanent) {
+          this.queue = this.queue.filter((candidate) => candidate !== entry);
+          continue;
         }
 
-        debugLog(`retrieved tracking link for ${beforeLink}, new url: ${trackedLink}`);
+        entry.attempts += 1;
+        entry.nextAttemptAt = Date.now() + RETRY_DELAY_MS;
 
-        link.setAttribute('href', trackedLink);
+        if (entry.attempts >= MAX_ATTEMPTS) {
+          this.queue = this.queue.filter((candidate) => candidate !== entry);
+          console.error(`Dropping ${entry.nation.nation} after ${entry.attempts} failed attempts.`);
+        }
+
+        // Respect the API's one-message-per-moment pace even while retrying.
+        await delay(SEND_DELAY_MS);
+      }
+    } finally {
+      this.flushing = false;
+    }
+  }
+
+  /**
+   * Sends one recruitment message.
+   *
+   * @param target nation to message
+   * @param options.test skips the alliance and cooldown guards and does not
+   *   start a cooldown; used by the composer's "send test" button.
+   */
+  async sendMessage(target: MessageTarget, options: {test?: boolean} = {}): Promise<SendResult> {
+    const test = options.test === true;
+    const config = state.config;
+    const message: Message = {
+      nation: target,
+      sentTimeMilliseconds: 0,
+      successful: false,
+      test,
+    };
+
+    if (!Number.isInteger(target.nation_id) || target.nation_id <= 0) {
+      return fail(message, 'Nation id must be a positive integer.');
+    }
+
+    if (!config.apiKey) {
+      return fail(message, 'No Politics & War API key is configured.');
+    }
+
+    if (!test && 'alliance_id' in target && Number(target.alliance_id) > 0) {
+      return fail(message, 'Nation is in an alliance; automated recruitment is not allowed.');
+    }
+
+    if (!test) {
+      const recent = await database
+          .wasNationMessagedRecently(target.nation_id, MESSAGE_COOLDOWN_MS)
+          .catch(() => false);
+
+      if (recent) {
+        return fail(message, 'Nation was already messaged inside the 60-hour cooldown.');
       }
     }
 
-    debugLog(`finished replacing links in message, adding pixel.`);
+    const subject = customizeMessage(config.messageSubject, target, {
+      allianceName: config.allianceName,
+      allianceId: config.allianceId,
+    });
 
-    const messageWithTrackingLinks = parsedMessage.toString();
-    const pixel = await analytics.getPixelLink(user).catch();
+    let html = customizeMessage(config.messageHTML, target, {
+      allianceName: config.allianceName,
+      allianceId: config.allianceId,
+    });
 
-    if (!pixel) {
-      debugLog(`Failed to retrieve tracking pixel`);
-    }
+    html = await analytics.instrumentMessage(html).catch((error) => {
+      dLog(`Tracking could not be applied: ${String(error)}`);
+      return html;
+    });
 
-    debugLog(`retrieved pixel link: ${pixel}`);
+    dLog(`Sending to ${target.nation} (#${target.nation_id})`);
 
-    const completedMessage = messageWithTrackingLinks + `<img src="${pixel}"/>`;
+    try {
+      const response = await superagent
+          .post(SEND_URL)
+          .type('form')
+          .accept('json')
+          .send({
+            key: config.apiKey,
+            to: target.nation_id,
+            subject,
+            message: html,
+          });
 
-    return completedMessage;
-  }
+      const body = normalizeBody(response.body, response.text);
 
-  /**
-   * Adds a message to the list of sent messages
-   * @param {Message} message The sent message object
-   */
-  private addMessageToSentMessages(message: Message) {
-    if (this.sentMessages.length >= this.maxSentMesssagesToStore) {
-      this.sentMessages.splice(0, 1);
-      dLog('Trimmed sent messages.');
-    }
-
-    this.sentMessages.push(message);
-    dLog(`Pushed message ${message.nation.nation} to sent messages cache.`);
-  }
-
-  /**
-   * Clears the internal queue of nations
-   */
-  public async clearQueue() {
-    dLog('Clearing the queue.');
-
-    const usedNationIndexes: number[] = [];
-
-    for (let i = 0; i < this.queuedNations.length; i++) {
-      if (this.queuedNations[i].timeQueued + configHandler.config.queueTime < Date.now()) {
-        await this.sendMessage(Object.assign({}, this.queuedNations[i].nation));
-        usedNationIndexes.push(i);
-        // Delay between messages to respect Politics and War API rate limits
-        await new Promise((resolve) => setTimeout(resolve, 1500));
+      if (!body.success) {
+        message.successful = false;
+        message.error = typeof body.general_message === 'string' ?
+          body.general_message :
+          'Politics & War rejected the message.';
+        message.sentTimeMilliseconds = Date.now();
+        return record(message);
       }
+
+      message.successful = true;
+      message.sentTimeMilliseconds = Date.now();
+
+      if (!test) {
+        await database.recordMessagedNation(target.nation_id).catch((error) => {
+          console.error(`Could not record cooldown for #${target.nation_id}:`, error);
+        });
+        await analytics.incrementSentCount().catch((error) => {
+          dLog(`Could not increment campaign send count: ${String(error)}`);
+        });
+      }
+
+      console.log(`Message sent to ${target.nation}${test ? ' (test)' : ''}.`);
+      return record(message);
+    } catch (error) {
+      const reason = describeError(error);
+      message.successful = false;
+      message.error = reason;
+      message.sentTimeMilliseconds = Date.now();
+      console.error(`Failed to message ${target.nation}: ${reason}`);
+      return record(message);
     }
-
-    const newQueuedNationArray: QueuedNation[] = [];
-
-    for (let i = 0; i < this.queuedNations.length; i++) {
-      if (usedNationIndexes.includes(i)) continue;
-      newQueuedNationArray.push(this.queuedNations[i]);
-    }
-
-    this.queuedNations = newQueuedNationArray;
   }
 
-  /**
-   * Adds a nation to the queue, clear it with clearQueue()
-   * @param {NationAPICall.Nation} nation The sent message object
-   */
-  public addNationToQueue(nation: NationAPICall.Nation) {
-    this.queuedNations.push({nation: nation, timeQueued: Date.now()});
-    console.log(`Added ${nation.nation} to queue.`);
-  }
-
-  /**
-   * Customizes the message to fit the nation
-   * @param {string} text The message as HTML
-   * @param {NationAPICall.Nation} nation The nation
-   * @return {string} returns the customized message
-   */
-  private customizeMessage(text: string, nation: NationAPICall.Nation | { nation_id: number; nation: string; leader: string; }) {
-    let customizedMessage = text;
-    customizedMessage = customizedMessage.replace(/\\\(nation\)/g, nation.nation);
-    customizedMessage = customizedMessage.replace(/\\\(leader\)/g, nation.leader);
-
-    return customizedMessage;
+  /** Convenience wrapper for the composer. */
+  async sendTest(input: {nation_id: number; nation: string; leader: string}): Promise<SendResult> {
+    return await this.sendMessage(input, {test: true});
   }
 }
 
-export default new Messages();
+function record(message: Message): SendResult {
+  const service = messagesSingleton;
+
+  service.sentMessages.push(message);
+  if (service.sentMessages.length > MAX_SENT_MESSAGES) {
+    service.sentMessages.splice(0, service.sentMessages.length - MAX_SENT_MESSAGES);
+  }
+
+  return {ok: message.successful, message, error: message.error};
+}
+
+function fail(message: Message, error: string): SendResult {
+  message.successful = false;
+  message.error = error;
+  message.sentTimeMilliseconds = Date.now();
+  dLog(`Blocked message: ${error}`);
+  return record(message);
+}
+
+function isPermanentFailure(error?: string): boolean {
+  if (!error) return false;
+  return /in an alliance|60-hour cooldown|positive integer|No Politics & War API key/i.test(error);
+}
+
+function normalizeBody(body: unknown, text: string): {success?: boolean; general_message?: string} {
+  if (body && typeof body === 'object') return body as {success?: boolean; general_message?: string};
+
+  if (typeof text === 'string' && text.trim().startsWith('{')) {
+    try {
+      return JSON.parse(text);
+    } catch {
+      // Fall through to the generic error.
+    }
+  }
+
+  if (typeof text === 'string' && /success/i.test(text)) {
+    return {success: true};
+  }
+
+  return {success: false, general_message: 'Politics & War returned an unreadable response.'};
+}
+
+function describeError(error: unknown): string {
+  if (error instanceof Error) {
+    const withStatus = error as Error & {status?: number; response?: {body?: {general_message?: string}}};
+    const apiMessage = withStatus.response?.body?.general_message;
+    if (apiMessage) return apiMessage;
+    if (withStatus.status === 429) return 'Politics & War rate limit reached; try again shortly.';
+    return error.message;
+  }
+  return String(error);
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+const messagesSingleton = new Messages();
+
+export default messagesSingleton;

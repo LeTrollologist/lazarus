@@ -1,76 +1,267 @@
 import express from 'express';
-import cors from 'cors';
-import state from '../services/state';
-import messages from '../services/messages';
-import dLog from '../utilities/debugLog';
 import {join} from 'path';
 
-const app = express();
+import {Campaign} from '../interfaces/analytics';
+import {BRAND} from '../brand';
+import {Config} from '../interfaces/types';
+import analytics from '../services/analytics';
+import database from '../services/database';
+import messages from '../services/messages';
+import nationSearch from '../services/nationSearch';
+import state from '../services/state';
+import {publicDir} from '../utilities/paths';
+import trackingRouter from './routers/tracking';
 
-app.use(cors());
-app.use(express.json({limit: '5mb'}));
-app.use(express.static(join(__dirname, '../../..', 'public')));
+/**
+ * Builds the HTTP surface. Kept separate from `listen` so tests can run the
+ * app on an ephemeral port without the scheduler or the browser opener.
+ */
+export function createApp(): express.Express {
+  const app = express();
 
-app.get('/api/config', async function(req: express.Request, res: express.Response) {
-  res.send(JSON.stringify(state.config)).status(200).end();
-  dLog('Sending config.');
-});
+  app.disable('x-powered-by');
 
-app.post('/api/setConfig', async function(req: express.Request, res: express.Response) {
-  const mergedConfig = Object.assign(state.config, req.body.config);
+  const saveConfig: express.RequestHandler = (req, res) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const next = configFromRequest(body);
 
-  dLog('Updated config with new values: '+JSON.stringify(req.body.config));
+    if (!next) {
+      res.status(400).json({error: 'Invalid configuration payload.'});
+      return;
+    }
 
-  state.writeConfig(mergedConfig);
-  res.status(204).end();
-});
-
-app.post('/api/sendMessage', async function(req: express.Request, res: express.Response) {
-  const messageHTML = req.body.messageHTML;
-  const nationID = parseInt(req.body.nationID);
-  const nationName = req.body.nationName;
-  const leaderName = req.body.leaderName;
-
-  dLog('Sending test message: '+messageHTML);
-
-  const message = await messages.sendMessage({nation_id: nationID, nation: nationName, leader: leaderName});
-  if (!message.successful) {
-    res.status(400).end();
-    dLog('Failed to send test message.');
+    const saved = state.writeConfig(next);
+    res.json({ok: true, isSetup: state.isSetup, config: redact(saved)});
     return;
+  };
+
+  app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader(
+        'Content-Security-Policy',
+        "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; " +
+        "script-src 'self'; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'self'",
+    );
+    next();
+  });
+
+  app.use(express.json({limit: '1mb'}));
+
+  // --------------------------------------------------------------- read side
+
+  app.get('/healthz', (req, res) => {
+    res.json({ok: true, name: BRAND.name, version: state.serverVersion});
+  });
+
+  app.get('/api/appData', async (req, res) => {
+    const messagedToday = await database
+        .countMessagedSince(Date.now() - 24 * 60 * 60 * 1000)
+        .catch(() => 0);
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      applicationOn: state.isApplicationOn,
+      isSetup: state.isSetup,
+      serverVersion: state.serverVersion,
+      brand: {
+        name: BRAND.name,
+        wordmark: BRAND.wordmark,
+        alliance: BRAND.alliance,
+        tagline: BRAND.tagline,
+        motto: BRAND.motto,
+        signature: BRAND.signature,
+      },
+      apiDetails: state.apiQuota,
+      queue: messages.queueSnapshot(),
+      sentMessages: messages.sentMessages,
+      messagedToday,
+      lastSweep: state.lastSweep,
+      warnings: state.warnings(),
+      tracking: {
+        enabled: state.config.analyticsEnabled,
+        reachable: state.hasPublicBaseUrl(),
+        baseUrl: state.publicBaseUrl(),
+      },
+    });
+  });
+
+  app.get('/api/config', (req, res) => {
+    const {apiKey, ...rest} = state.config;
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ...rest,
+      hasApiKey: apiKey.length > 0,
+      apiKeyMasked: maskKey(apiKey),
+    });
+  });
+
+  // -------------------------------------------------------------- write side
+
+  app.post('/api/config', saveConfig);
+  // Backwards-compatible alias for the original dashboard.
+  app.post('/api/setConfig', saveConfig);
+
+  app.post('/api/setApplicationState', (req, res) => {
+    const value = req.body?.applicationOn;
+    if (typeof value !== 'boolean') {
+      res.status(400).json({error: 'applicationOn must be a boolean.'});
+      return;
+    }
+
+    state.setApplicationOn(value);
+    res.json({ok: true, applicationOn: state.isApplicationOn});
+  });
+
+  app.post('/api/sweep', async (req, res) => {
+    const result = await nationSearch.findNewNations({force: true});
+    res.json(result);
+  });
+
+  app.post('/api/sendMessage', async (req, res) => {
+    const nationId = Number.parseInt(String(req.body?.nationID ?? ''), 10);
+
+    if (!Number.isInteger(nationId) || nationId <= 0) {
+      res.status(400).json({error: 'nationID must be a positive integer.'});
+      return;
+    }
+
+    const result = await messages.sendTest({
+      nation_id: nationId,
+      nation: String(req.body?.nationName ?? 'Test Nation').slice(0, 80) || 'Test Nation',
+      leader: String(req.body?.leaderName ?? 'Test Leader').slice(0, 80) || 'Test Leader',
+    });
+
+    res.json({ok: result.ok, error: result.error ?? null});
+  });
+
+  app.post('/api/queue/clear', (req, res) => {
+    const cleared = messages.clearQueue();
+    res.json({ok: true, cleared});
+  });
+
+  app.get('/api/campaigns', async (req, res) => {
+    const campaigns = await analytics.listCampaigns();
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(campaigns.map(withTotals));
+  });
+
+  app.post('/api/campaigns', async (req, res) => {
+    const name = String(req.body?.name ?? '').trim();
+
+    if (!name) {
+      res.status(400).json({error: 'Campaign name is required.'});
+      return;
+    }
+
+    try {
+      const campaign = await analytics.createCampaign(name);
+      res.status(201).json(withTotals(campaign));
+    } catch (error) {
+      res.status(409).json({error: (error as Error).message});
+    }
+  });
+
+  app.use('/t', trackingRouter);
+
+  // ------------------------------------------------------------ static shell
+
+  app.use(express.static(publicDir(), {index: false, maxAge: '1h'}));
+
+  app.use((req, res, next) => {
+    if (req.method !== 'GET' || req.path.startsWith('/api/') || req.path.startsWith('/t/')) {
+      next();
+      return;
+    }
+
+    res.sendFile(join(publicDir(), 'index.html'));
+  });
+
+  app.use('/api', (req, res) => {
+    res.status(404).json({error: 'Unknown API route.'});
+  });
+
+  // Malformed JSON and unexpected handler failures both land here.
+  app.use((error: Error & {status?: number}, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (res.headersSent) {
+      next(error);
+      return;
+    }
+
+    const status = error.status && error.status >= 400 ? error.status : 500;
+    if (status >= 500) console.error('Request failed:', error);
+
+    res.status(status).json({error: status >= 500 ? 'Internal server error.' : error.message});
+  });
+
+  return app;
+}
+
+/** Maps a request body onto a complete config, preserving the stored API key. */
+function configFromRequest(body: Record<string, unknown>): Config | null {
+  const current = state.config;
+
+  const apiKey = typeof body.apiKey === 'string' && body.apiKey.trim() ?
+    body.apiKey.trim() :
+    current.apiKey;
+
+  const subject = typeof body.messageSubject === 'string' ? body.messageSubject.trim() : current.messageSubject;
+  const html = typeof body.messageHTML === 'string' ? body.messageHTML : current.messageHTML;
+  const publicBaseUrl = typeof body.publicBaseUrl === 'string' ? body.publicBaseUrl.trim() : current.publicBaseUrl;
+
+  if (!subject || subject.length > 300) return null;
+  if (!html.trim() || html.length > 100_000) return null;
+  if (apiKey.length > 200) return null;
+
+  if (publicBaseUrl) {
+    try {
+      const url = new URL(publicBaseUrl);
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    } catch {
+      return null;
+    }
   }
 
-  dLog('Successfully sent test message!');
+  return {
+    apiKey,
+    allianceName: typeof body.allianceName === 'string' && body.allianceName.trim() ?
+      body.allianceName.trim().slice(0, 60) :
+      current.allianceName,
+    allianceId: typeof body.allianceId === 'string' ? body.allianceId.trim().replace(/\D/g, '').slice(0, 12) : current.allianceId,
+    publicBaseUrl: publicBaseUrl.replace(/\/+$/, ''),
+    messageSubject: subject,
+    messageHTML: html,
+    analyticsEnabled: typeof body.analyticsEnabled === 'boolean' ? body.analyticsEnabled : current.analyticsEnabled,
+    updatePeriodMilliseconds: typeof body.updatePeriodMilliseconds === 'number' ?
+      body.updatePeriodMilliseconds :
+      current.updatePeriodMilliseconds,
+    queueTime: typeof body.queueTime === 'number' ? body.queueTime : current.queueTime,
+    configVersion: current.configVersion,
+  };
+}
 
-  res.status(204).end();
-});
+function redact(config: Config): Omit<Config, 'apiKey'> & {hasApiKey: boolean; apiKeyMasked: string} {
+  const {apiKey, ...rest} = config;
+  return {...rest, hasApiKey: apiKey.length > 0, apiKeyMasked: maskKey(apiKey)};
+}
 
-app.post('/api/setApplicationState', async function(req: express.Request, res: express.Response) {
-  state.setApplicationOn(req.body.applicationOn);
-  res.status(204).end();
-});
+function maskKey(apiKey: string): string {
+  if (!apiKey) return '';
+  if (apiKey.length <= 4) return '••••';
+  return `••••${apiKey.slice(-4)}`;
+}
 
-app.get('/api/appData', async function(req: express.Request, res: express.Response) {
-  res.send(JSON.stringify({
-    applicationOn: state.isApplicationOn,
-    isSetup: state.isSetup,
-    sentMessages: messages.sentMessages,
-    apiDetails: {
-      used: state.requestsUsed,
-      max: state.requestsMax,
-    },
-    serverVersion: state.serverVersion,
-  })).status(200).end();
+function withTotals(campaign: Campaign) {
+  const linkReads = campaign.links.reduce((sum, link) => sum + link.readCount, 0);
+  const opens = campaign.messagePixel.readCount;
+  const sent = campaign.sentCount;
 
-  dLog('Sending application data for dashboard');
-});
-
-import analyticsRouter from './routers/analytics';
-app.use('/analytics', analyticsRouter);
-
-// Catch the 404s for the single page structure
-app.get('*', async function(req: express.Request, res: express.Response) {
-  res.sendFile(join(__dirname, '../../..', 'public/index.html'));
-});
-
-app.listen(state.port);
+  return {
+    ...campaign,
+    reads: opens + linkReads,
+    linkReads,
+    openRate: sent > 0 ? Math.round((opens / sent) * 100) : 0,
+    clickRate: sent > 0 ? Math.round((linkReads / sent) * 100) : 0,
+  };
+}

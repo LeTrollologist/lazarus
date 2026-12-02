@@ -1,107 +1,117 @@
 /* eslint-disable */
+/**
+ * Domain types shared by the relay services and the HTTP layer.
+ */
+
 export interface Config {
+  /** Politics & War API key (read + send-message). Stored locally only. */
   apiKey: string;
+  /** Alliance name shown in the composer preview. */
+  allianceName: string;
+  /** Optional P&W alliance id, used for the in-game link token. */
+  allianceId: string;
+  /** Public origin used to build tracking links, e.g. https://relay.example.com */
+  publicBaseUrl: string;
   messageSubject: string;
   messageHTML: string;
-  advancedRaw: {
-    html: string;
-    css: string
-  };
+  /** Local open/click telemetry. Requires a reachable publicBaseUrl. */
   analyticsEnabled: boolean;
+  /** How often the nation sweep runs, in milliseconds. */
   updatePeriodMilliseconds: number;
+  /** How long a nation waits in the queue before it is messaged, in ms. */
   queueTime: number;
-  currentEditor: number;
   configVersion: string;
 }
 
-export class Config implements Config {
-  apiKey = '';
-  messageSubject = '';
-  messageHTML = '';
-  advancedRaw = {
-    html: '',
-    css: '',
-  };
-  analyticsEnabled = false;
-  updatePeriodMilliseconds = 180000;
-  queueTime = 300000;
-  currentEditor = 0;
-  configVersion = 'v1.1'; 
+export interface Nation {
+  nation_id: number;
+  nation: string;
+  leader: string;
+  alliance_id: number;
+  alliance_position: string;
+  score: number;
+  v_mode: boolean;
+  v_mode_turns: number;
+  founded: string;
 }
+
+export type MessageTarget = Nation | {
+  nation_id: number;
+  nation: string;
+  leader: string;
+};
 
 export interface Message {
+  nation: MessageTarget;
   sentTimeMilliseconds: number;
-  nation: NationAPICall.Nation | { nation_id: number; nation: string; leader: string; };
   successful: boolean;
   error?: string;
-}
-
-export class Message implements Message {
-  sentTimeMilliseconds = 0;
-  successful = false;
-}
-
-export declare module NationAPICall {
-  export interface ApiDetails {
-      version: string;
-      version_expiry: string;
-      version_latest: boolean;
-  }
-
-  export interface ApiKeyDetails {
-      api_key: string;
-      nation_id: number;
-      alliance_id: number;
-      alliance_position: number;
-      daily_requests_maximum: number;
-      daily_requests_used: number;
-      daily_requests_remaining: number;
-      requests_per_second_rate_limit: number;
-      requests_made_this_second: number;
-  }
-
-  export interface ApiRequest {
-      success: boolean;
-      error_msg?: any;
-      api_details: ApiDetails;
-      api_key_details: ApiKeyDetails;
-  }
-
-  export interface RootObject {
-      api_request: ApiRequest;
-      data: Nation[];
-  }
-
-  export interface Nation {
-      nation_id: number;
-      nation: string;
-      leader: string;
-      continent: number;
-      war_policy: number;
-      domestic_policy: number;
-      color: number;
-      alliance_id: number;
-      alliance: string;
-      alliance_position: number;
-      cities: number;
-      offensive_wars: number;
-      defensive_wars: number;
-      score: number;
-      v_mode: boolean;
-      v_mode_turns: number;
-      beige_turns: number;
-      last_active: string;
-      founded: string;
-      soldiers: number;
-      tanks: number;
-      aircraft: number;
-      ships: number;
-      missiles: number;
-      nukes: number;
-  }
+  /** True when the message was sent from the composer rather than the queue. */
+  test?: boolean;
 }
 
 export interface QueuedNation {
-  nation: NationAPICall.Nation;
+  nation: Nation;
   timeQueued: number;
+}
+
+export interface SendResult {
+  ok: boolean;
+  message: Message;
+  error?: string;
+}
+
+export interface SweepResult {
+  ok: boolean;
+  found: number;
+  queued: number;
+  duplicates: number;
+  cooldown: number;
+  error?: string;
+}
+
+export interface ApiQuota {
+  used: number;
+  max: number;
+  remaining: number;
+  resetAfterSeconds: number;
+}
+
+export interface AppData {
+  applicationOn: boolean;
+  isSetup: boolean;
+  serverVersion: string;
+  brand: {
+    name: string;
+    wordmark: string;
+    alliance: string;
+    tagline: string;
+    motto: string;
+    signature: string;
+  };
+  apiDetails: ApiQuota;
+  messagedToday: number;
+  tracking: {
+    enabled: boolean;
+    reachable: boolean;
+    baseUrl: string;
+  };
+  queue: Array<{
+    nation_id: number;
+    nation: string;
+    leader: string;
+    score: number;
+    queuedAt: number;
+    dueAt: number;
+    attempts?: number;
+    ready?: boolean;
+  }>;
+  sentMessages: Message[];
+  lastSweep: {
+    at: number | null;
+    found: number;
+    queued: number;
+    error: string | null;
+  };
+  warnings: string[];
 }
