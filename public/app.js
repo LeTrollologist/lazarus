@@ -34,6 +34,8 @@
     previewTimer: null,
     refreshing: false,
     offline: false,
+    knownLocks: [],
+    knownLocksInitialized: false,
   };
 
   /* ── helpers ─────────────────────────────────────────────────────────── */
@@ -197,6 +199,7 @@
       renderRecent();
       renderSentLog();
       renderTracking();
+      updateLockState();
     } catch (error) {
       if (!state.offline) {
         toast('Relay link lost. Is the server still running?', 'error');
@@ -439,6 +442,12 @@
 
     $('#saveComposerBtn').addEventListener('click', () => saveConfig($('#saveState')));
     $('#testSendBtn').addEventListener('click', sendTest);
+
+    $('#lockList').addEventListener('click', (event) => {
+      const button = event.target.closest('.lock-check');
+      if (!button || button.disabled) return;
+      completeLock(button.dataset.lock);
+    });
   }
 
   function buildTokenRow() {
@@ -470,7 +479,9 @@
   }
 
   function renderPreview() {
-    const html = stripLocks($('#messageHtml').value);
+    const raw = $('#messageHtml').value;
+    // Keep the lock notes visible in the preview, but drop the custom tags.
+    const html = raw.replace(/<\/?lock\b[^>]*>/gi, '');
     const alliance = state.config?.allianceName || 'Cerberus';
     const allianceUrl = state.config?.allianceId ?
       `https://politicsandwar.com/alliance/id=${encodeURIComponent(state.config.allianceId)}` :
@@ -513,7 +524,9 @@
     setTimeout(fitPreview, 80);
     setTimeout(fitPreview, 400);
 
-    $('#previewMeta').textContent = trackingLabel();
+    $('#previewMeta').textContent = countLocks(raw) > 0 ?
+      'review notes · not sent' :
+      trackingLabel();
   }
 
   function fitPreview() {
@@ -543,20 +556,79 @@
   }
 
   function updateLockState() {
-    const combined = `${$('#messageHtml').value}\n${$('#subject').value}`;
-    const count = countLocks(combined);
-    const labels = lockLabels(combined);
+    const html = $('#messageHtml').value;
+    const subject = $('#subject').value;
+    const current = lockLabels(`${html}\n${subject}`);
+
+    for (const label of current) {
+      if (!state.knownLocks.includes(label)) state.knownLocks.push(label);
+    }
+
+    const present = new Set(current);
+    const total = state.knownLocks.length;
+    const remaining = current.length;
+    const savedCount = state.app?.locks?.count ?? 0;
+    const editorPlaceholder = /REPLACE_WITH_INVITE|REPLACE_ME/i.test(stripLocks(html));
+    const savedPlaceholder = Boolean(state.app?.placeholders);
+    const unsaved = remaining === 0 && savedCount > 0;
+    const ready = remaining === 0 && savedCount === 0 && total > 0;
 
     const banner = $('#lockBanner');
-    banner.classList.toggle('hidden', count === 0);
+    banner.classList.toggle('hidden', total === 0 && savedCount === 0);
+    banner.classList.toggle('is-ready', ready);
+    banner.classList.toggle('is-unsaved', unsaved);
 
-    $('#lockCount').textContent = `${count} lock${count === 1 ? '' : 's'} present`;
-    $('#lockMeta').textContent = count ? 'sending disabled' : '';
-    $('#lockList').innerHTML = labels.map((label) => `<li>${esc(label)}</li>`).join('');
+    $('#lockBadge').textContent = remaining > 0 ? 'Locked' : (unsaved ? 'Unsaved' : 'Ready');
+    $('#lockCount').textContent = remaining > 0 ?
+      `${remaining} of ${total} locks remaining` :
+      (unsaved ? 'Locks cleared — save to apply' : 'All locks cleared');
+    $('#lockMeta').textContent = remaining > 0 ?
+      'sending disabled' :
+      (unsaved ? 'save required' : (editorPlaceholder ? 'placeholder present' : 'ready'));
+
+    $('#lockFoot').textContent = remaining > 0 ?
+      'Clearing a lock removes its block and saves the transmission.' :
+      (unsaved ?
+        'Save the transmission to re-enable sending.' :
+        (editorPlaceholder ?
+          'Replace REPLACE_WITH_INVITE before sending.' :
+          'Sending is enabled.'));
+
+    $('#lockList').innerHTML = state.knownLocks.map((label) => {
+      const done = !present.has(label);
+
+      return `<li class="lock-item${done ? ' is-done' : ''}">
+        <button type="button" class="lock-check" data-lock="${esc(label)}" ${done ? 'disabled' : ''} aria-label="${done ? 'Completed' : 'Clear'}: ${esc(label)}">${done ? '✓' : '○'}</button>
+        <span class="lock-label">${esc(label)}</span>
+      </li>`;
+    }).join('');
 
     const testButton = $('#testSendBtn');
-    testButton.disabled = count > 0;
-    testButton.title = count > 0 ? 'Remove the <lock> blocks before sending.' : '';
+    const locked = remaining > 0 || savedCount > 0 || editorPlaceholder || savedPlaceholder;
+
+    testButton.disabled = locked;
+    testButton.title = locked ? 'Clear all locks and save before sending.' : '';
+  }
+
+  async function completeLock(label) {
+    const html = $('#messageHtml').value;
+    const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pattern = new RegExp(
+        `<lock\\b[^>]*data-lock="${escaped}"[^>]*>[\\s\\S]*?<\\/lock\\s*>`,
+        'i',
+    );
+    const next = html.replace(pattern, '');
+
+    if (next === html) {
+      toast('Could not find that lock block; edit it by hand.', 'error');
+      return;
+    }
+
+    $('#messageHtml').value = next;
+    updateLockState();
+    renderPreview();
+    toast(`Lock cleared: ${label}`);
+    await saveConfig(null, {quiet: true});
   }
 
   function trackingLabel() {
@@ -632,6 +704,11 @@
     const config = state.config;
     if (!config) return;
 
+    if (!state.knownLocksInitialized) {
+      state.knownLocks = lockLabels(config.messageHTML);
+      state.knownLocksInitialized = true;
+    }
+
     $('#subject').value = config.messageSubject || '';
     updateSubjectCount();
     $('#messageHtml').value = config.messageHTML || '';
@@ -688,13 +765,13 @@
     };
   }
 
-  async function saveConfig(savedTarget) {
+  async function saveConfig(savedTarget, options = {}) {
     try {
       await api('/api/config', { method: 'POST', body: collectConfig() });
       state.config = await api('/api/config');
       applyConfigToForms();
       flashSaved(savedTarget);
-      toast('Configuration saved.');
+      if (!options.quiet) toast('Configuration saved.');
       await refresh();
     } catch (error) {
       toast(error.message, 'error');
@@ -709,7 +786,9 @@
     $('#trackingState').textContent = tracking.enabled ?
       (tracking.reachable ? 'Active' : 'Unreachable') :
       'Off';
-    $('#previewMeta').textContent = trackingLabel();
+    $('#previewMeta').textContent = countLocks($('#messageHtml').value) > 0 ?
+      'review notes · not sent' :
+      trackingLabel();
   }
 
   /* ── telemetry ───────────────────────────────────────────────────────── */

@@ -3,6 +3,29 @@
 All notable changes to Lazarus. This project started as a rebuild of
 `bsnk-dev/bar3-server` 1.1.1 (MIT, 2022).
 
+## 2.2.0 — 2026-12-03
+
+Locks became a workflow instead of a wall of tags.
+
+### Added
+
+- **Interactive lock checklist** in the composer: each lock is a row with a
+  circle button. Press it to remove that lock's block and auto-save.
+- **Locks grouped above the message** instead of interleaved with the copy, so
+  the template reads cleanly and the review list is in one place.
+- **Preview shows the lock notes** above the message while locked, with a
+  "review notes · not sent" label. They disappear as each lock is cleared.
+- **Permanent fan-project disclaimer** at the end of the message itself, so the
+  sent copy always carries it.
+- Ready / unsaved states in the lock banner when all locks are cleared but the
+  transmission has not been saved.
+
+### Changed
+
+- Clearing a lock auto-saves the transmission; clearing by hand still requires
+  **Save transmission**.
+- Config version is `v2.2`.
+
 ## 2.1.0 — 2026-12-03
 
 Safety release: no unreviewed message can leave the relay.

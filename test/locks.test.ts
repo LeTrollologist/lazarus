@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {countLocks, hasPlaceholders, lockSummary, stripLocks} from '../src/utilities/locks';
+import {DEFAULT_MESSAGE_HTML} from '../src/config/defaults';
 
 const TEMPLATE =
   '<p>before</p><lock data-lock="One · Intro">secret</lock><p>middle</p>' +
@@ -45,4 +46,15 @@ test('detects placeholders outside locks only', () => {
 test('a plain message has no locks', () => {
   assert.equal(countLocks('<p>hello</p>'), 0);
   assert.deepEqual(lockSummary('<p>hello</p>'), {count: 0, labels: []});
+});
+
+test('the default template ships four locks above the message', () => {
+  assert.equal(countLocks(DEFAULT_MESSAGE_HTML), 4);
+  assert.ok(
+      DEFAULT_MESSAGE_HTML.lastIndexOf('<lock') <
+      DEFAULT_MESSAGE_HTML.indexOf('background:#080b10'),
+      'every lock should appear before the message card',
+  );
+  assert.match(DEFAULT_MESSAGE_HTML, /REPLACE_WITH_INVITE/);
+  assert.match(stripLocks(DEFAULT_MESSAGE_HTML), /unaffiliated with Electronic Arts or BioWare/i);
 });

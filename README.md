@@ -38,8 +38,9 @@ the **Cerberus** alliance from *Mass Effect 2*.
   a crash cannot produce a duplicate. Test sends obey it too.
 - **Ships locked.** The default template carries four `<lock>` blocks with
   instructions, disclaimers, and review steps. Lazarus refuses to sweep or send
-  while any remain, and the preview strips them. An invite placeholder blocks
-  sending too.
+  while any remain. The composer lists them as a checklist, and the preview
+  shows them as review notes until they are cleared. An invite placeholder
+  blocks sending too.
 - **Composes in lore**: subject and HTML body with `\(nation)`, `\(leader)`,
   `\(alliance)`, and `\(alliance_url)` tokens, a live preview, and a test send.
   Source newlines are collapsed before sending, because P&W renders each one as
@@ -83,17 +84,20 @@ four `<lock>` blocks:
 4. **Compliance check** — unaligned new nations only, one message per nation per
    60 hours, no scraping, and the fan-project disclaimer.
 
-Locks are editor-only. They are visible in the HTML editor and listed in the
-composer banner, but stripped from the preview and never sent. While any lock
-remains:
+Locks sit above the message. Each one is a row in the composer checklist with a
+circle button: press it to remove that block and save the transmission. The
+preview shows the lock notes above the message until they are cleared, marked
+"review notes · not sent"; they never reach a recipient. While any lock remains:
 
 - sweeps refuse to find or queue nations;
 - test sends and queued sends are refused;
 - the dashboard shows "Template locked" and lists the locks.
 
-Delete each block after completing it. `REPLACE_WITH_INVITE` (or `REPLACE_ME`)
-is also refused until replaced, so removing the locks alone cannot send a
-template with a dead invite.
+Clearing a lock removes its block and auto-saves. Removing locks by hand in the
+editor works too, but you must save before sending is re-enabled.
+`REPLACE_WITH_INVITE` (or `REPLACE_ME`) is also refused until replaced, so
+removing the locks alone cannot send a template with a dead invite. The message
+itself ends with a permanent fan-project disclaimer.
 
 ## Quick start
 
@@ -260,7 +264,7 @@ repair and the rebrand:
 - **The API key is never returned** — the dashboard only receives a mask.
 - **Dependencies and toolchain are current**: Express 4.21, TypeScript 5.7,
   Node 20 target, `pkg`/Node 12 packaging removed, Docker added.
-- **Tests and lint**: 65 tests across the relay, config, database, HTML
+- **Tests and lint**: 66 tests across the relay, config, database, HTML
   compaction, locks, and HTTP surface; ESLint configured for TypeScript.
 
 ## Development

@@ -3,23 +3,51 @@ import {Config} from '../interfaces/types';
 /**
  * The locked template a fresh install ships with.
  *
- * It contains four `<lock>` blocks: editor-only instructions, disclaimers, and
- * guidance. The server refuses to sweep or send while any lock remains, and the
- * preview strips them, so a recipient never sees them or an unreviewed send.
+ * All four `<lock>` blocks sit above the message. They are editor-only review
+ * notes: the composer lists them as a checklist, the preview shows them until
+ * they are cleared, and the server refuses to sweep or send while any remain.
  * `REPLACE_WITH_INVITE` is also refused until replaced.
  */
 export const DEFAULT_MESSAGE_HTML = String.raw`<lock data-lock="1 · Read before you send">
-  <div style="background:#1a1208;border:1px solid #ff6b1a;color:#ffb38a;padding:12px;margin-bottom:10px;font-size:12px;line-height:1.55">
+  <div style="background:#1a1208;border:1px solid #ff6b1a;color:#ffb38a;padding:12px;margin-bottom:8px;font-size:12px;line-height:1.55">
     <b style="color:#ff6b1a">LOCK 1 &mdash; READ BEFORE YOU SEND.</b><br>
     This is the default Cerberus template. It contains four &lt;lock&gt; blocks.
-    Lazarus refuses to sweep or send while any lock remains. The locks are
-    editor-only: they never appear in the preview or to the recipient. Work top
-    to bottom &mdash; read, replace, verify, then delete each block.
+    Lazarus refuses to sweep or send while any remain. Clear each one with the
+    checklist in the composer, or delete its block by hand. The preview shows
+    these notes until they are cleared; they are never sent.
     <br><br>
     Guidance: keep the subject under 50 characters after \(nation) is
     substituted (Lazarus trims it, but a clean subject is better). Test against
     an allied or dedicated test nation: a test send starts the 60-hour cooldown
     for that nation too. Keep the message honest, specific, and short.
+  </div>
+</lock>
+
+<lock data-lock="2 · Invite link">
+  <div style="background:#1a1208;border:1px solid #ff6b1a;color:#ffb38a;padding:10px;margin-bottom:8px;font-size:11.5px;line-height:1.5">
+    <b style="color:#ff6b1a">LOCK 2 &mdash; INVITE.</b><br>
+    The button below must point at a permanent Discord invite (Server Settings
+    &rarr; Invites). Open it in a private window to confirm it works, then clear
+    this lock.
+  </div>
+</lock>
+
+<lock data-lock="3 · Claims and links">
+  <div style="background:#1a1208;border:1px solid #ff6b1a;color:#ffb38a;padding:10px;margin-bottom:8px;font-size:11.5px;line-height:1.5">
+    <b style="color:#ff6b1a">LOCK 3 &mdash; CLAIMS AND LINKS.</b><br>
+    Verify the alliance link (id=15788), the training and warchest claims, and
+    the progression ladder. Do not promise grants, protection, or numbers the
+    Directorate has not approved. Then clear this lock.
+  </div>
+</lock>
+
+<lock data-lock="4 · Compliance check">
+  <div style="background:#1a1208;border:1px solid #ff6b1a;color:#ffb38a;padding:10px;margin-bottom:14px;font-size:11.5px;line-height:1.5">
+    <b style="color:#ff6b1a">LOCK 4 &mdash; COMPLIANCE CHECK.</b><br>
+    Recipients must be newly founded and unaligned; Lazarus enforces the
+    60-hour cooldown and records every send. No mass DMs, no scraping, no
+    real-world politics. Cerberus is a non-commercial fan project. Clear this
+    lock last.
   </div>
 </lock>
 
@@ -34,28 +62,10 @@ export const DEFAULT_MESSAGE_HTML = String.raw`<lock data-lock="1 · Read before
 
   <p><b style="color:#ff8a45">Cerberus</b> is a compact alliance for players who want more than a place on a roster. Join a close-knit crew with a clear command, military training, and room to grow.</p>
 
-  <lock data-lock="2 · Invite link">
-    <div style="background:#1a1208;border:1px solid #ff6b1a;color:#ffb38a;padding:10px;margin:8px 0;font-size:11.5px;line-height:1.5">
-      <b style="color:#ff6b1a">LOCK 2 &mdash; INVITE.</b><br>
-      Replace the invite URL in the button below (currently a placeholder) with
-      a permanent Discord invite (Server Settings &rarr; Invites). Open it in a
-      private window to confirm it works. Then delete this block.
-    </div>
-  </lock>
-
   <p style="text-align:center">
     <a href="https://discord.gg/REPLACE_WITH_INVITE" style="display:inline-block;background:#ff6b1a;color:#080b10;padding:10px 18px;text-decoration:none;font-weight:bold">ENTER THE NORMANDY</a><br>
     <small>Join our Discord and open a dossier in #dossiers.</small>
   </p>
-
-  <lock data-lock="3 · Claims and links">
-    <div style="background:#1a1208;border:1px solid #ff6b1a;color:#ffb38a;padding:10px;margin:8px 0;font-size:11.5px;line-height:1.5">
-      <b style="color:#ff6b1a">LOCK 3 &mdash; CLAIMS AND LINKS.</b><br>
-      Verify the alliance link (id=15788), the training and warchest claims, and
-      the progression ladder. Do not promise grants, protection, or numbers the
-      Directorate has not approved. Then delete this block.
-    </div>
-  </lock>
 
   <div style="border-left:3px solid #ff6b1a;padding:8px;margin:10px 0">
     <b style="color:#ff8a45">WHAT YOU'LL FIND ABOARD</b><br>
@@ -80,15 +90,9 @@ export const DEFAULT_MESSAGE_HTML = String.raw`<lock data-lock="1 · Read before
     <small><a href="https://politicsandwar.com/alliance/id=15788" style="color:#ff8a45">CERBERUS ON POLITICS &amp; WAR</a></small>
   </p>
 
-  <lock data-lock="4 · Compliance check">
-    <div style="background:#1a1208;border:1px solid #ff6b1a;color:#ffb38a;padding:10px;margin:8px 0;font-size:11.5px;line-height:1.5">
-      <b style="color:#ff6b1a">LOCK 4 &mdash; COMPLIANCE CHECK.</b><br>
-      Recipients must be newly founded and unaligned; Lazarus enforces the
-      60-hour cooldown and records every send. No mass DMs, no scraping, no
-      real-world politics. Cerberus is a non-commercial fan project,
-      unaffiliated with Electronic Arts or BioWare. Delete this block last.
-    </div>
-  </lock>
+  <p style="text-align:center;color:#5f6a76;font-size:9px;line-height:1.45;margin:10px 0 0">
+    Cerberus is a non-commercial fan project, unaffiliated with Electronic Arts or BioWare.
+  </p>
 </div>`;
 
 export const DEFAULT_SUBJECT = String.raw`The Normandy Calls \(nation)`;
@@ -99,7 +103,7 @@ export const SUBJECT_LIMIT = 50;
 /** Milliseconds a nation is ignored after being messaged (P&W rule: 60 hours). */
 export const MESSAGE_COOLDOWN_MS = 60 * 60 * 60 * 1000;
 
-export const CONFIG_VERSION = 'v2.1';
+export const CONFIG_VERSION = 'v2.2';
 
 export function createDefaultConfig(): Config {
   return {

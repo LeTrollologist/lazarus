@@ -145,16 +145,17 @@
             <section class="panel">
               <div class="lock-banner hidden" id="lockBanner" role="status">
                 <div class="lock-head">
-                  <span class="lock-badge">Locked</span>
-                  <strong id="lockCount">4 locks present</strong>
-                  <span class="panel-meta" id="lockMeta"></span>
+                  <span class="lock-badge" id="lockBadge">Locked</span>
+                  <strong id="lockCount">4 locks remaining</strong>
+                  <span class="panel-meta" id="lockMeta">sending disabled</span>
                 </div>
                 <p>
-                  Sending and sweeping are disabled until every
-                  <code>&lt;lock&gt;</code> block is removed. Locks are editor-only
-                  &mdash; they never appear in the preview or to the recipient.
+                  Clear each lock below. It removes that block and saves the
+                  transmission. The preview shows these notes while they are
+                  locked; they are never sent.
                 </p>
-                <ul id="lockList"></ul>
+                <ul class="lock-list" id="lockList"></ul>
+                <p class="lock-foot" id="lockFoot"></p>
               </div>
 
               <div class="field">
