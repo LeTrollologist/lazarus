@@ -671,7 +671,18 @@ td.dim { color: var(--gray-2); }
   list-style: none;
 }
 
-.lock-item { display: flex; align-items: center; gap: 10px; }
+.lock-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 3px 4px 3px 0;
+  border-radius: 2px;
+  transition: background .14s;
+}
+
+.lock-item:not(.is-done) { cursor: pointer; }
+.lock-item:not(.is-done):hover { background: rgba(255, 107, 26, .09); }
+.lock-item:not(.is-done):hover .lock-label { color: var(--white); }
 
 .lock-check {
   display: grid;

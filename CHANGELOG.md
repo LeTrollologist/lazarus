@@ -3,6 +3,13 @@
 All notable changes to Lazarus. This project started as a rebuild of
 `bsnk-dev/bar3-server` 1.1.1 (MIT, 2022).
 
+## 2.2.1 — 2026-12-03
+
+### Fixed
+
+- The whole lock row is clickable now — label included — not just the 24 px
+  circle. Pending rows highlight on hover; completed rows ignore clicks.
+
 ## 2.2.0 — 2026-12-03
 
 Locks became a workflow instead of a wall of tags.

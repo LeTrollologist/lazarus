@@ -84,10 +84,11 @@ four `<lock>` blocks:
 4. **Compliance check** — unaligned new nations only, one message per nation per
    60 hours, no scraping, and the fan-project disclaimer.
 
-Locks sit above the message. Each one is a row in the composer checklist with a
-circle button: press it to remove that block and save the transmission. The
-preview shows the lock notes above the message until they are cleared, marked
-"review notes · not sent"; they never reach a recipient. While any lock remains:
+Locks sit above the message. Each one is a row in the composer checklist: press
+the circle (or anywhere on the row) to remove that block and save the
+transmission. The preview shows the lock notes above the message until they are
+cleared, marked "review notes · not sent"; they never reach a recipient. While
+any lock remains:
 
 - sweeps refuse to find or queue nations;
 - test sends and queued sends are refused;

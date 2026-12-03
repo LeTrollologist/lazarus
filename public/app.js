@@ -444,9 +444,11 @@
     $('#testSendBtn').addEventListener('click', sendTest);
 
     $('#lockList').addEventListener('click', (event) => {
-      const button = event.target.closest('.lock-check');
-      if (!button || button.disabled) return;
-      completeLock(button.dataset.lock);
+      const row = event.target.closest('.lock-item');
+      if (!row || row.classList.contains('is-done')) return;
+
+      const label = row.dataset.lock || row.querySelector('.lock-check')?.dataset.lock;
+      if (label) completeLock(label);
     });
   }
 
@@ -597,7 +599,7 @@
     $('#lockList').innerHTML = state.knownLocks.map((label) => {
       const done = !present.has(label);
 
-      return `<li class="lock-item${done ? ' is-done' : ''}">
+      return `<li class="lock-item${done ? ' is-done' : ''}" data-lock="${esc(label)}">
         <button type="button" class="lock-check" data-lock="${esc(label)}" ${done ? 'disabled' : ''} aria-label="${done ? 'Completed' : 'Clear'}: ${esc(label)}">${done ? '✓' : '○'}</button>
         <span class="lock-label">${esc(label)}</span>
       </li>`;
