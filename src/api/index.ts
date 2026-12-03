@@ -11,6 +11,7 @@ import nationSearch from '../services/nationSearch';
 import state from '../services/state';
 import {publicDir} from '../utilities/paths';
 import trackingRouter from './routers/tracking';
+import {hasPlaceholders, lockSummary} from '../utilities/locks';
 
 /**
  * Builds the HTTP surface. Kept separate from `listen` so tests can run the
@@ -83,6 +84,8 @@ export function createApp(): express.Express {
         reachable: state.hasPublicBaseUrl(),
         baseUrl: state.publicBaseUrl(),
       },
+      locks: lockSummary(state.config.messageHTML, state.config.messageSubject),
+      placeholders: hasPlaceholders(state.config.messageHTML),
     });
   });
 

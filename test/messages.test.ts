@@ -5,9 +5,12 @@ import {SUBJECT_LIMIT} from '../src/config/defaults';
 import {
   clampSubject,
   isDefinitiveRejection,
+  isUnsentNetworkFailure,
   parseMessageResponse,
   rejectionReason,
 } from '../src/services/messages';
+import messages from '../src/services/messages';
+import state from '../src/services/state';
 
 test('leaves a compliant subject untouched', () => {
   assert.equal(clampSubject('CERBERUS // New file: Marrow'), 'CERBERUS // New file: Marrow');
@@ -85,4 +88,51 @@ test('treats an unreadable response as ambiguous', () => {
 
 test('never treats success as a rejection', () => {
   assert.equal(isDefinitiveRejection({success: true}), false);
+});
+
+test('refuses to send while the template is locked', async () => {
+  const saved = state.config;
+  state.config = {
+    ...saved,
+    apiKey: 'test-key',
+    messageHTML: '<lock data-lock="hold">stop</lock><p>hi</p>',
+  };
+
+  try {
+    const result = await messages.sendMessage({nation_id: 1, nation: 'X', leader: 'Y'});
+
+    assert.equal(result.ok, false);
+    assert.match(result.error ?? '', /locked/i);
+  } finally {
+    state.config = saved;
+  }
+});
+
+test('refuses to send with an invite placeholder', async () => {
+  const saved = state.config;
+  state.config = {
+    ...saved,
+    apiKey: 'test-key',
+    messageHTML: '<a href="https://discord.gg/REPLACE_WITH_INVITE">join</a>',
+  };
+
+  try {
+    const result = await messages.sendMessage({nation_id: 1, nation: 'X', leader: 'Y'});
+
+    assert.equal(result.ok, false);
+    assert.match(result.error ?? '', /REPLACE_WITH_INVITE/);
+  } finally {
+    state.config = saved;
+  }
+});
+
+test('classifies DNS and connect failures as unsent', () => {
+  assert.equal(isUnsentNetworkFailure({code: 'ENOTFOUND'}), true);
+  assert.equal(isUnsentNetworkFailure({code: 'EAI_AGAIN'}), true);
+  assert.equal(isUnsentNetworkFailure({code: 'ECONNREFUSED'}), true);
+  assert.equal(isUnsentNetworkFailure({code: 'EHOSTUNREACH'}), true);
+  assert.equal(isUnsentNetworkFailure({code: 'ETIMEDOUT'}), false);
+  assert.equal(isUnsentNetworkFailure({code: 'ECONNRESET'}), false);
+  assert.equal(isUnsentNetworkFailure(new Error('boom')), false);
+  assert.equal(isUnsentNetworkFailure(null), false);
 });

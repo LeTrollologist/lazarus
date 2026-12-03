@@ -13,6 +13,18 @@
     { token: '\\(alliance_url)', label: 'Alliance link' },
   ];
 
+  const LOCK_BLOCK = /<lock\b[^>]*>[\s\S]*?<\/lock\s*>/gi;
+
+  const countLocks = (text) => (text.match(/<lock\b/gi) || []).length;
+
+  const stripLocks = (html) => html.replace(LOCK_BLOCK, '').replace(/<lock\b[^>]*\/?>/gi, '');
+
+  const lockLabels = (text) => [...text.matchAll(/<lock\b[^>]*>/gi)].map((match, index) => {
+    const attribute = /data-lock\s*=\s*"([^"]*)"/i.exec(match[0]) ||
+      /title\s*=\s*"([^"]*)"/i.exec(match[0]);
+    return attribute ? attribute[1] : `Lock ${index + 1}`;
+  });
+
   const state = {
     app: null,
     config: null,
@@ -202,21 +214,34 @@
     if (!app) return;
 
     $('#version').textContent = `v${app.serverVersion}`;
-    $('#relayStatus').dataset.state = app.applicationOn ? 'on' : 'off';
-    $('#relayStatusText').textContent = app.applicationOn ? 'Relay online' : 'Relay offline';
+
+    const locked = (app.locks?.count ?? 0) > 0 || app.placeholders;
+
+    $('#relayStatus').dataset.state = locked ? 'locked' : (app.applicationOn ? 'on' : 'off');
+    $('#relayStatusText').textContent = locked ?
+      'Template locked' :
+      (app.applicationOn ? 'Relay online' : 'Relay offline');
 
     const toggle = $('#relayToggle');
     toggle.setAttribute('aria-checked', String(app.applicationOn));
     $('#relayValue').textContent = app.applicationOn ? 'ON' : 'OFF';
     $('#relayValue').style.color = app.applicationOn ? 'var(--orange)' : 'var(--white)';
 
-    if (app.applicationOn) {
+    if (locked) {
+      $('#relaySub').textContent = (app.locks?.count ?? 0) > 0 ?
+        `Template locked (${app.locks.count}). Remove the <lock> blocks in Composer.` :
+        'Template still contains REPLACE_WITH_INVITE.';
+    } else if (app.applicationOn) {
       $('#relaySub').textContent = app.lastSweep.at ?
         `Watching the feed. Last sweep ${fmtTime(app.lastSweep.at)}.` :
         'Watching the feed. First sweep is starting.';
     } else {
       $('#relaySub').textContent = 'Sweep and send loops are paused.';
     }
+
+    const sweepButton = $('#sweepBtn');
+    sweepButton.disabled = locked;
+    sweepButton.title = locked ? 'Template locked — remove the locks first.' : '';
   }
 
   function renderConsole() {
@@ -396,8 +421,12 @@
     subject.addEventListener('input', () => {
       schedulePreview();
       updateSubjectCount();
+      updateLockState();
     });
-    body.addEventListener('input', schedulePreview);
+    body.addEventListener('input', () => {
+      schedulePreview();
+      updateLockState();
+    });
 
     body.addEventListener('keydown', (event) => {
       if (event.key !== 'Tab') return;
@@ -441,7 +470,7 @@
   }
 
   function renderPreview() {
-    const html = $('#messageHtml').value;
+    const html = stripLocks($('#messageHtml').value);
     const alliance = state.config?.allianceName || 'Cerberus';
     const allianceUrl = state.config?.allianceId ?
       `https://politicsandwar.com/alliance/id=${encodeURIComponent(state.config.allianceId)}` :
@@ -513,6 +542,23 @@
     counter.title = count > 50 ? 'P&W will reject this; Lazarus trims it at send.' : '';
   }
 
+  function updateLockState() {
+    const combined = `${$('#messageHtml').value}\n${$('#subject').value}`;
+    const count = countLocks(combined);
+    const labels = lockLabels(combined);
+
+    const banner = $('#lockBanner');
+    banner.classList.toggle('hidden', count === 0);
+
+    $('#lockCount').textContent = `${count} lock${count === 1 ? '' : 's'} present`;
+    $('#lockMeta').textContent = count ? 'sending disabled' : '';
+    $('#lockList').innerHTML = labels.map((label) => `<li>${esc(label)}</li>`).join('');
+
+    const testButton = $('#testSendBtn');
+    testButton.disabled = count > 0;
+    testButton.title = count > 0 ? 'Remove the <lock> blocks before sending.' : '';
+  }
+
   function trackingLabel() {
     const tracking = state.app?.tracking;
     if (!tracking || !tracking.enabled) return 'tracking off';
@@ -520,6 +566,12 @@
   }
 
   async function sendTest() {
+    const locks = countLocks($('#messageHtml').value) + countLocks($('#subject').value);
+    if (locks > 0) {
+      toast(`Template is locked (${locks}). Remove the <lock> blocks first.`, 'error');
+      return;
+    }
+
     const id = Number.parseInt($('#testNationId').value, 10);
     if (!Number.isInteger(id) || id <= 0) {
       toast('Enter a valid nation ID first.', 'error');
@@ -583,6 +635,7 @@
     $('#subject').value = config.messageSubject || '';
     updateSubjectCount();
     $('#messageHtml').value = config.messageHTML || '';
+    updateLockState();
     $('#allianceName').value = config.allianceName || '';
     $('#allianceId').value = config.allianceId || '';
     $('#publicBaseUrl').value = config.publicBaseUrl || '';

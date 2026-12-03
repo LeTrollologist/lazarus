@@ -143,6 +143,20 @@
 
           <div class="composer-grid">
             <section class="panel">
+              <div class="lock-banner hidden" id="lockBanner" role="status">
+                <div class="lock-head">
+                  <span class="lock-badge">Locked</span>
+                  <strong id="lockCount">4 locks present</strong>
+                  <span class="panel-meta" id="lockMeta"></span>
+                </div>
+                <p>
+                  Sending and sweeping are disabled until every
+                  <code>&lt;lock&gt;</code> block is removed. Locks are editor-only
+                  &mdash; they never appear in the preview or to the recipient.
+                </p>
+                <ul id="lockList"></ul>
+              </div>
+
               <div class="field">
                 <div class="field-head">
                   <label for="subject">Subject</label>

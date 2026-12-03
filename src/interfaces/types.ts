@@ -96,6 +96,11 @@ export interface AppData {
     reachable: boolean;
     baseUrl: string;
   };
+  locks: {
+    count: number;
+    labels: string[];
+  };
+  placeholders: boolean;
   queue: Array<{
     nation_id: number;
     nation: string;

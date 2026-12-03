@@ -66,6 +66,8 @@ test('returns application data for the dashboard', async () => {
   assert.equal(response.status, 200);
   assert.equal(body.isSetup, false);
   assert.deepEqual(body.queue, []);
+  assert.equal(body.locks.count, 4);
+  assert.equal(body.placeholders, true);
   assert.ok(Array.isArray(body.warnings));
   assert.ok(body.warnings.some((warning: string) => /API key/i.test(warning)));
 });

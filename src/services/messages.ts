@@ -4,6 +4,7 @@ import {Message, MessageTarget, Nation, QueuedNation, SendResult} from '../inter
 import {MESSAGE_COOLDOWN_MS, SUBJECT_LIMIT} from '../config/defaults';
 import {customizeMessage} from '../utilities/templating';
 import {compactHtml} from '../utilities/html';
+import {hasPlaceholders, lockSummary} from '../utilities/locks';
 import analytics from './analytics';
 import database from './database';
 import state from './state';
@@ -152,6 +153,19 @@ class Messages {
       return fail(message, 'Nation is in an alliance; automated recruitment is not allowed.');
     }
 
+    const locks = lockSummary(config.messageHTML, config.messageSubject);
+    if (locks.count > 0) {
+      return fail(
+          message,
+          `Message template is locked (${locks.count} lock${locks.count === 1 ? '' : 's'}); ` +
+          'remove the <lock> blocks before sending.',
+      );
+    }
+
+    if (hasPlaceholders(config.messageHTML)) {
+      return fail(message, 'Message still contains REPLACE_WITH_INVITE; replace it before sending.');
+    }
+
     const nationId = target.nation_id;
 
     if (this.inFlight.has(nationId)) {
@@ -253,9 +267,10 @@ class Messages {
         const reason = describeError(error);
         const status = (error as {status?: number}).status;
 
-        // A 4xx means P&W refused the request; release the reservation. A
-        // timeout, a 5xx, or a socket error is ambiguous, so keep it.
-        if (status !== undefined && status >= 400 && status < 500) {
+        // A 4xx means P&W refused the request. A DNS/connect failure means the
+        // request never left this machine. Both are safe to release. A timeout,
+        // a 5xx, or a reset is ambiguous, so the reservation stays.
+        if ((status !== undefined && status >= 400 && status < 500) || isUnsentNetworkFailure(error)) {
           await database.clearMessagedNation(nationId).catch((clearError) => {
             console.error(`Could not clear the reserved cooldown for #${nationId}:`, clearError);
           });
@@ -301,8 +316,22 @@ function fail(message: Message, error: string): SendResult {
 
 function isPermanentFailure(error?: string): boolean {
   if (!error) return false;
-  return /in an alliance|60-hour cooldown|positive integer|No Politics & War API key|subject .*50 characters|cannot send a message to yourself|recipient does not exist/i
+  return /in an alliance|60-hour cooldown|positive integer|No Politics & War API key|subject .*50 characters|cannot send a message to yourself|recipient does not exist|template is locked|REPLACE_WITH_INVITE/i
       .test(error);
+}
+
+/** Network failures that prove the request never reached Politics & War. */
+const UNSENT_NETWORK_CODES = new Set([
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ECONNREFUSED',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+]);
+
+export function isUnsentNetworkFailure(error: unknown): boolean {
+  const code = (error as {code?: unknown} | null)?.code;
+  return typeof code === 'string' && UNSENT_NETWORK_CODES.has(code);
 }
 
 export interface PnwMessageResponse {

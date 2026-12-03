@@ -4,6 +4,7 @@ import {join, resolve} from 'path';
 import {ApiQuota, Config} from '../interfaces/types';
 import {createDefaultConfig, mergeConfig} from '../config/defaults';
 import {packageManifest} from '../utilities/paths';
+import {hasPlaceholders, lockSummary} from '../utilities/locks';
 
 const DEFAULT_PORT = 8055;
 
@@ -145,7 +146,17 @@ class StateHandler {
   /** Human-readable problems surfaced in the dashboard. */
   warnings(): string[] {
     const warnings: string[] = [];
+    const locks = lockSummary(this.config.messageHTML, this.config.messageSubject);
 
+    if (locks.count > 0) {
+      warnings.push(
+          `Message template contains ${locks.count} lock${locks.count === 1 ? '' : 's'}; ` +
+          'sending is disabled until they are removed.',
+      );
+    }
+    if (hasPlaceholders(this.config.messageHTML)) {
+      warnings.push('Message template still contains REPLACE_WITH_INVITE.');
+    }
     if (!this.config.apiKey) warnings.push('No Politics & War API key is configured.');
     if (this.config.analyticsEnabled && !this.config.publicBaseUrl) {
       warnings.push('Telemetry is on but no public base URL is set; tracking is skipped.');

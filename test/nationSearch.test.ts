@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {isEligibleNation, MAX_SCORE, parseGameDate} from '../src/services/nationSearch';
+import nationSearch from '../src/services/nationSearch';
+import state from '../src/services/state';
 
 const NOW = Date.parse('2026-12-02T12:00:00Z');
 const HOUR = 60 * 60 * 1000;
@@ -64,4 +66,22 @@ test('tolerates small clock skew but not a distant future date', () => {
 
   assert.equal(isEligibleNation(nation({date: slightlyFuture}), NOW), true);
   assert.equal(isEligibleNation(nation({date: farFuture}), NOW), false);
+});
+
+test('refuses to sweep while the template is locked', async () => {
+  const saved = state.config;
+  state.config = {
+    ...saved,
+    apiKey: 'test-key',
+    messageHTML: '<lock data-lock="hold">stop</lock>',
+  };
+
+  try {
+    const result = await nationSearch.findNewNations({force: true});
+
+    assert.equal(result.ok, false);
+    assert.match(result.error ?? '', /locked/i);
+  } finally {
+    state.config = saved;
+  }
 });

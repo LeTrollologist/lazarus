@@ -3,6 +3,36 @@
 All notable changes to Lazarus. This project started as a rebuild of
 `bsnk-dev/bar3-server` 1.1.1 (MIT, 2022).
 
+## 2.1.0 — 2026-12-03
+
+Safety release: no unreviewed message can leave the relay.
+
+### Added
+
+- **Locked templates.** `<lock data-lock="...">` blocks are editor-only
+  instructions. The server refuses to sweep or send while any remain, and the
+  preview strips them, so a recipient never sees them.
+- **A default template with four locks:** read-first guidance, invite
+  verification, claims/link verification, and a compliance and disclaimer
+  review. It ships with the standard Cerberus recruitment ad.
+- **Composer lock banner** with the lock count, each lock's label, disabled
+  test/send actions, and an explanation that locks are editor-only.
+- **Placeholder guard.** `REPLACE_WITH_INVITE` and `REPLACE_ME` block sends and
+  sweeps even after the locks are removed.
+- `GET /api/appData` now reports `locks` and `placeholders`.
+
+### Fixed
+
+- **DNS and connect failures no longer burn a cooldown.** `ENOTFOUND`,
+  `EAI_AGAIN`, `ECONNREFUSED`, and unreachable-host errors release the reserved
+  60-hour entry, because the request never left the machine. Timeouts and 5xx
+  still keep it.
+
+### Changed
+
+- Default subject is `The Normandy Calls \(nation)`.
+- Config version is `v2.1`.
+
 ## 2.0.0 — 2026-12-02
 
 First release that runs end to end. Renamed from Bar 3 to Lazarus and re-themed

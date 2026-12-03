@@ -6,6 +6,7 @@ import database from './database';
 import state from './state';
 import dLog from '../utilities/debugLog';
 import {MESSAGE_COOLDOWN_MS} from '../config/defaults';
+import {hasPlaceholders, lockSummary} from '../utilities/locks';
 
 /** Only nations at or below this score are plausible new players. */
 export const MAX_SCORE = 50;
@@ -55,6 +56,21 @@ class NationSearchService {
     if (!state.config.apiKey) {
       const error = 'No Politics & War API key configured.';
       state.markSweep({found: 0, queued: 0, error});
+      return {ok: false, found: 0, queued: 0, duplicates: 0, cooldown: 0, error};
+    }
+
+    const locks = lockSummary(state.config.messageHTML, state.config.messageSubject);
+    if (locks.count > 0) {
+      const error = `Message template is locked (${locks.count}); remove the <lock> blocks before sweeping.`;
+      state.markSweep({found: 0, queued: 0, error});
+      console.error(error);
+      return {ok: false, found: 0, queued: 0, duplicates: 0, cooldown: 0, error};
+    }
+
+    if (hasPlaceholders(state.config.messageHTML)) {
+      const error = 'Message template still contains REPLACE_WITH_INVITE; replace it before sweeping.';
+      state.markSweep({found: 0, queued: 0, error});
+      console.error(error);
       return {ok: false, found: 0, queued: 0, duplicates: 0, cooldown: 0, error};
     }
 

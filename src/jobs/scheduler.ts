@@ -1,9 +1,16 @@
 import state from '../services/state';
 import nationSearch from '../services/nationSearch';
 import messages from '../services/messages';
+import {hasPlaceholders, countLocks} from '../utilities/locks';
 
 const FIRST_SWEEP_DELAY_MS = 10_000;
 const QUEUE_TICK_MS = 15_000;
+
+/** The template must be fully reviewed before any sweep or send runs. */
+function templateReady(): boolean {
+  return countLocks(state.config.messageHTML, state.config.messageSubject) === 0 &&
+    !hasPlaceholders(state.config.messageHTML);
+}
 
 /**
  * Owns the two recurring loops.
@@ -38,7 +45,7 @@ class Scheduler {
 
     this.searchTimer = setTimeout(async () => {
       try {
-        if (state.isApplicationOn) await nationSearch.findNewNations();
+        if (state.isApplicationOn && templateReady()) await nationSearch.findNewNations();
       } catch (error) {
         console.error('Sweep loop failed:', error);
       } finally {
@@ -52,7 +59,7 @@ class Scheduler {
 
     this.queueTimer = setTimeout(async () => {
       try {
-        if (state.isApplicationOn) await messages.flushQueue();
+        if (state.isApplicationOn && templateReady()) await messages.flushQueue();
       } catch (error) {
         console.error('Queue loop failed:', error);
       } finally {

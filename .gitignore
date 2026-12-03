@@ -15,5 +15,8 @@ state.json
 # local npm cache (never commit)
 .npm-cache/
 
+# local message backups
+message-backup-*.html
+
 # local screenshots / scratch
 .tmp/

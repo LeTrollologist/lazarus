@@ -36,6 +36,10 @@ the **Cerberus** alliance from *Mass Effect 2*.
   inside the window, even across restarts. The cooldown is reserved *before*
   the request and released only on a definitive P&W rejection, so a timeout or
   a crash cannot produce a duplicate. Test sends obey it too.
+- **Ships locked.** The default template carries four `<lock>` blocks with
+  instructions, disclaimers, and review steps. Lazarus refuses to sweep or send
+  while any remain, and the preview strips them. An invite placeholder blocks
+  sending too.
 - **Composes in lore**: subject and HTML body with `\(nation)`, `\(leader)`,
   `\(alliance)`, and `\(alliance_url)` tokens, a live preview, and a test send.
   Source newlines are collapsed before sending, because P&W renders each one as
@@ -62,6 +66,34 @@ the **Cerberus** alliance from *Mass Effect 2*.
 The dashboard is deliberately framework-free: `public/index.html`,
 `public/app.css`, and `public/app.js`, served by the same Express process.
 No frontend build step, no CDN, no external fonts.
+
+## Locked templates
+
+![Locked composer](docs/screens/locked-composer.jpg)
+
+The shipped message is a template, not a finished transmission. It contains
+four `<lock>` blocks:
+
+1. **Read before you send** — how the locks work, subject guidance, and the
+   warning that a test send starts the 60-hour cooldown.
+2. **Invite link** — replace the Discord invite and verify it in a private
+   window.
+3. **Claims and links** — check the alliance id, the training/warchest claims,
+   and the progression ladder before promising anything.
+4. **Compliance check** — unaligned new nations only, one message per nation per
+   60 hours, no scraping, and the fan-project disclaimer.
+
+Locks are editor-only. They are visible in the HTML editor and listed in the
+composer banner, but stripped from the preview and never sent. While any lock
+remains:
+
+- sweeps refuse to find or queue nations;
+- test sends and queued sends are refused;
+- the dashboard shows "Template locked" and lists the locks.
+
+Delete each block after completing it. `REPLACE_WITH_INVITE` (or `REPLACE_ME`)
+is also refused until replaced, so removing the locks alone cannot send a
+template with a dead invite.
 
 ## Quick start
 
@@ -228,8 +260,8 @@ repair and the rebrand:
 - **The API key is never returned** — the dashboard only receives a mask.
 - **Dependencies and toolchain are current**: Express 4.21, TypeScript 5.7,
   Node 20 target, `pkg`/Node 12 packaging removed, Docker added.
-- **Tests and lint**: 55 tests across the relay, config, database, HTML
-  compaction, and HTTP surface; ESLint configured for TypeScript.
+- **Tests and lint**: 65 tests across the relay, config, database, HTML
+  compaction, locks, and HTTP surface; ESLint configured for TypeScript.
 
 ## Development
 
