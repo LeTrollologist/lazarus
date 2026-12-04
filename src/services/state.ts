@@ -39,6 +39,22 @@ class StateHandler {
   initState(): void {
     this.loadConfig();
     this.loadApplicationState();
+    this.applyEnvironmentOverrides();
+  }
+
+  /**
+   * Docker/privacy deployments can supply these without editing config.json:
+   *   PUBLIC_BASE_URL=https://relay.example.com
+   *   BEHIND_PROXY=true
+   */
+  private applyEnvironmentOverrides(): void {
+    const publicBaseUrl = process.env.PUBLIC_BASE_URL?.trim();
+    if (publicBaseUrl) this.config.publicBaseUrl = publicBaseUrl.replace(/\/+$/, '');
+
+    const behindProxy = process.env.BEHIND_PROXY?.trim().toLowerCase();
+    if (behindProxy === '1' || behindProxy === 'true' || behindProxy === 'yes') {
+      this.config.behindProxy = true;
+    }
   }
 
   /**
@@ -143,6 +159,18 @@ class StateHandler {
     return /^https?:\/\//i.test(configured) && !/localhost|127\.0\.0\.1|0\.0\.0\.0/i.test(configured);
   }
 
+  /**
+   * Telemetry is refused unless all three are true: it is enabled, the public
+   * base URL is reachable, and the operator declares the relay is behind a
+   * logging-free proxy. Without the proxy declaration the server never embeds
+   * a pixel or rewrites a link.
+   */
+  telemetryActive(): boolean {
+    return this.config.analyticsEnabled &&
+      this.config.behindProxy &&
+      this.hasPublicBaseUrl();
+  }
+
   /** Human-readable problems surfaced in the dashboard. */
   warnings(): string[] {
     const warnings: string[] = [];
@@ -158,7 +186,11 @@ class StateHandler {
       warnings.push('Message template still contains REPLACE_WITH_INVITE.');
     }
     if (!this.config.apiKey) warnings.push('No Politics & War API key is configured.');
-    if (this.config.analyticsEnabled && !this.config.publicBaseUrl) {
+    if (this.config.analyticsEnabled && !this.config.behindProxy) {
+      warnings.push(
+          'Telemetry is on but the relay is not declared behind a proxy; tracking is disabled.',
+      );
+    } else if (this.config.analyticsEnabled && !this.config.publicBaseUrl) {
       warnings.push('Telemetry is on but no public base URL is set; tracking is skipped.');
     } else if (this.config.analyticsEnabled && !this.hasPublicBaseUrl()) {
       warnings.push('Telemetry is on but the public base URL is not reachable from the internet.');

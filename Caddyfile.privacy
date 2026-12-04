@@ -1,0 +1,23 @@
+{
+	# No admin API and no access log. Caddy still writes runtime/error logs to
+	# the container's stderr, but it does not record per-request client IPs.
+	admin off
+}
+
+{$RELAY_DOMAIN} {
+	# The only public surface: the tracking pixel and the click redirect.
+	handle /t/* {
+		reverse_proxy lazarus:8055 {
+			# Do not hand the client address to Lazarus. It sees this proxy
+			# instead, and the proxy keeps no access log.
+			header_up -X-Forwarded-For
+			header_up -X-Real-IP
+			header_up -Forwarded
+		}
+	}
+
+	# Dashboard, API, and everything else are not reachable from the internet.
+	handle {
+		respond "Not found" 404
+	}
+}

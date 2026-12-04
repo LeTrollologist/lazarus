@@ -719,6 +719,7 @@
     $('#allianceId').value = config.allianceId || '';
     $('#publicBaseUrl').value = config.publicBaseUrl || '';
     $('#analyticsEnabled').checked = Boolean(config.analyticsEnabled);
+    $('#behindProxy').checked = Boolean(config.behindProxy);
     $('#apiKey').value = '';
 
     const keyInput = $('#apiKey');
@@ -761,6 +762,7 @@
       messageSubject: $('#subject').value,
       messageHTML: $('#messageHtml').value,
       analyticsEnabled: $('#analyticsEnabled').checked,
+      behindProxy: $('#behindProxy').checked,
       updatePeriodMilliseconds: Number($('#sweepInterval').value),
       queueTime: Number($('#queueTime').value),
       ...extra,
@@ -786,8 +788,10 @@
 
     $('#trackingUrl').textContent = tracking.baseUrl;
     $('#trackingState').textContent = tracking.enabled ?
-      (tracking.reachable ? 'Active' : 'Unreachable') :
-      'Off';
+      'Active' :
+      (state.config?.analyticsEnabled ?
+        (state.config?.behindProxy ? 'Unreachable' : 'Proxy required') :
+        'Off');
     $('#previewMeta').textContent = countLocks($('#messageHtml').value) > 0 ?
       'review notes · not sent' :
       trackingLabel();

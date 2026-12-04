@@ -69,7 +69,7 @@ class AnalyticsService {
    * burn the recipient's bandwidth).
    */
   async instrumentMessage(html: string): Promise<string> {
-    if (!state.config.analyticsEnabled || !state.hasPublicBaseUrl()) return html;
+    if (!state.telemetryActive()) return html;
 
     const campaign = await this.ensureCampaign();
     const base = state.publicBaseUrl();

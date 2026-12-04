@@ -334,6 +334,14 @@
                 <input id="analyticsEnabled" type="checkbox">
                 <span>Record opens and clicks locally</span>
               </label>
+              <label class="switch-row" for="behindProxy">
+                <input id="behindProxy" type="checkbox">
+                <span>Relay sits behind a logging-free proxy</span>
+              </label>
+              <p class="hint" style="padding:0 18px 14px">
+                Required for telemetry. Only <code>/t/*</code> should be public, and the proxy
+                must strip <code>X-Forwarded-For</code>. Lazarus refuses tracking without it.
+              </p>
               <div class="tracking-url">
                 <span class="metric-label">Tracking origin</span>
                 <code id="trackingUrl">http://localhost:8055</code>

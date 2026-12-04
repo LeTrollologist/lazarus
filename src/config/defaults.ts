@@ -103,7 +103,7 @@ export const SUBJECT_LIMIT = 50;
 /** Milliseconds a nation is ignored after being messaged (P&W rule: 60 hours). */
 export const MESSAGE_COOLDOWN_MS = 60 * 60 * 60 * 1000;
 
-export const CONFIG_VERSION = 'v2.2';
+export const CONFIG_VERSION = 'v2.3';
 
 export function createDefaultConfig(): Config {
   return {
@@ -114,6 +114,7 @@ export function createDefaultConfig(): Config {
     messageSubject: DEFAULT_SUBJECT,
     messageHTML: DEFAULT_MESSAGE_HTML,
     analyticsEnabled: false,
+    behindProxy: false,
     updatePeriodMilliseconds: 180_000,
     queueTime: 300_000,
     configVersion: CONFIG_VERSION,
@@ -141,6 +142,7 @@ export function mergeConfig(raw: unknown): Config {
   if (typeof input.messageSubject === 'string') merged.messageSubject = input.messageSubject;
   if (typeof input.messageHTML === 'string') merged.messageHTML = input.messageHTML;
   if (typeof input.analyticsEnabled === 'boolean') merged.analyticsEnabled = input.analyticsEnabled;
+  if (typeof input.behindProxy === 'boolean') merged.behindProxy = input.behindProxy;
   if (typeof input.updatePeriodMilliseconds === 'number' &&
       Number.isFinite(input.updatePeriodMilliseconds)) {
     merged.updatePeriodMilliseconds = clamp(input.updatePeriodMilliseconds, 60_000, 3_600_000);

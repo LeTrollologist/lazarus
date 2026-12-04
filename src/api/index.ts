@@ -80,7 +80,7 @@ export function createApp(): express.Express {
       lastSweep: state.lastSweep,
       warnings: state.warnings(),
       tracking: {
-        enabled: state.config.analyticsEnabled,
+        enabled: state.telemetryActive(),
         reachable: state.hasPublicBaseUrl(),
         baseUrl: state.publicBaseUrl(),
       },
@@ -236,6 +236,7 @@ function configFromRequest(body: Record<string, unknown>): Config | null {
     messageSubject: subject,
     messageHTML: html,
     analyticsEnabled: typeof body.analyticsEnabled === 'boolean' ? body.analyticsEnabled : current.analyticsEnabled,
+    behindProxy: typeof body.behindProxy === 'boolean' ? body.behindProxy : current.behindProxy,
     updatePeriodMilliseconds: typeof body.updatePeriodMilliseconds === 'number' ?
       body.updatePeriodMilliseconds :
       current.updatePeriodMilliseconds,

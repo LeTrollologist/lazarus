@@ -47,9 +47,13 @@ function banner(): void {
   console.log(chalk.white(`  ${BRAND.allianceNetwork} // ${BRAND.tagline}`));
   console.log(chalk.grey(`  ${BRAND.motto}`));
   console.log('');
+  const telemetry = state.telemetryActive() ?
+    state.publicBaseUrl() :
+    (state.config.analyticsEnabled ? 'suppressed (proxy/public URL not configured)' : 'off');
+
   console.log(chalk.grey(`  working dir : ${state.workingDir}`));
   console.log(chalk.grey(`  api key     : ${state.config.apiKey ? 'configured' : 'not set'}`));
-  console.log(chalk.grey(`  telemetry   : ${state.config.analyticsEnabled ? state.publicBaseUrl() : 'off'}`));
+  console.log(chalk.grey(`  telemetry   : ${telemetry}`));
   console.log(chalk.grey(`  bound to    : ${state.host}:${state.port}`));
   console.log('');
 }

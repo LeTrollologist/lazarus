@@ -7,7 +7,7 @@ test('returns defaults for an empty file', () => {
   const config = mergeConfig({});
 
   assert.equal(config.allianceName, 'Cerberus');
-  assert.equal(config.configVersion, 'v2.2');
+  assert.equal(config.configVersion, 'v2.3');
   assert.ok(config.messageHTML.includes('Cerberus'));
 });
 
@@ -45,4 +45,10 @@ test('fills in fields missing from an older config', () => {
 test('only accepts booleans for analytics', () => {
   assert.equal(mergeConfig({analyticsEnabled: true}).analyticsEnabled, true);
   assert.equal(mergeConfig({analyticsEnabled: 'yes'}).analyticsEnabled, false);
+});
+
+test('defaults to not being behind a proxy', () => {
+  assert.equal(createDefaultConfig().behindProxy, false);
+  assert.equal(mergeConfig({behindProxy: true}).behindProxy, true);
+  assert.equal(mergeConfig({behindProxy: 'true'}).behindProxy, false);
 });

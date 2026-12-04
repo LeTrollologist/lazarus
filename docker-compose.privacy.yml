@@ -1,0 +1,44 @@
+# Privacy casing: Caddy terminates TLS and exposes only /t/* to the internet.
+#
+#   RELAY_DOMAIN=relay.example.com docker compose -f docker-compose.privacy.yml up -d --build
+#
+# The dashboard stays on the host loopback only (http://127.0.0.1:8055).
+# Caddy keeps no access log and strips the forwarding headers, so Lazarus sees
+# the proxy rather than the recipient. Caddy itself still sees the connection
+# in memory — this moves the observation point, it does not remove it.
+
+services:
+  lazarus:
+    build: .
+    container_name: lazarus
+    command: ["node", "build/src/index.js", "--workingdir", "/data", "--host", "0.0.0.0", "--headless"]
+    environment:
+      PUBLIC_BASE_URL: "https://${RELAY_DOMAIN:?set RELAY_DOMAIN}"
+      BEHIND_PROXY: "true"
+    volumes:
+      - ./data:/data
+    ports:
+      # Host loopback only. The public never reaches the dashboard.
+      - "127.0.0.1:8055:8055"
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: lazarus-caddy
+    depends_on:
+      - lazarus
+    environment:
+      RELAY_DOMAIN: "${RELAY_DOMAIN:?set RELAY_DOMAIN}"
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile.privacy:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:

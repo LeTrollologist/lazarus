@@ -92,6 +92,7 @@ test('saves configuration and never returns the raw key', async () => {
       messageSubject: String.raw`Subject for \(nation)`,
       messageHTML: String.raw`<p>Hello \(nation)</p>`,
       analyticsEnabled: true,
+      behindProxy: true,
       updatePeriodMilliseconds: 180000,
       queueTime: 300000,
     }),

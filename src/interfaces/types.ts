@@ -16,6 +16,8 @@ export interface Config {
   messageHTML: string;
   /** Local open/click telemetry. Requires a reachable publicBaseUrl. */
   analyticsEnabled: boolean;
+  /** Confirms the relay is behind a logging-free proxy that strips forwarding headers. */
+  behindProxy: boolean;
   /** How often the nation sweep runs, in milliseconds. */
   updatePeriodMilliseconds: number;
   /** How long a nation waits in the queue before it is messaged, in ms. */

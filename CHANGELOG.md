@@ -3,6 +3,25 @@
 All notable changes to Lazarus. This project started as a rebuild of
 `bsnk-dev/bar3-server` 1.1.1 (MIT, 2022).
 
+## 2.3.0 — 2026-12-04
+
+### Added
+
+- **Privacy casing.** `docker-compose.privacy.yml` and `Caddyfile.privacy` put
+  Caddy in front of Lazarus: TLS, only `/t/*` public, no access log, forwarding
+  headers stripped, and the dashboard bound to host loopback.
+- **`behindProxy` config** and `PUBLIC_BASE_URL` / `BEHIND_PROXY` environment
+  overrides, so the compose file configures the relay without editing
+  `config.json`.
+- **Hard telemetry gate.** Tracking is refused unless analytics is enabled, the
+  public base URL is reachable, and the proxy declaration is set.
+
+### Changed
+
+- Config version is `v2.3`.
+- The telemetry settings panel gains the proxy declaration and explains why it
+  is required.
+
 ## 2.2.1 — 2026-12-03
 
 ### Fixed

@@ -185,10 +185,15 @@ Everything is saved to `config.json` in the working directory:
 | `messageSubject` | Cerberus subject | Tokens supported |
 | `messageHTML` | Cerberus message | Tokens supported |
 | `analyticsEnabled` | `false` | Local open/click tracking |
+| `behindProxy` | `false` | Required for telemetry; declares a logging-free proxy |
 | `updatePeriodMilliseconds` | `180000` | Sweep cadence, clamped to 1–60 min |
 | `queueTime` | `300000` | Queue window, clamped to 1–60 min |
 
 The `state.json` file holds only the relay on/off switch.
+
+`PUBLIC_BASE_URL` and `BEHIND_PROXY` environment variables override the matching
+config fields at startup, which is how the privacy compose file configures the
+relay without editing `config.json`.
 
 Politics & War caps message subjects at 50 characters *after* token expansion.
 Lazarus trims a longer subject at send time and the composer counts the
@@ -222,6 +227,31 @@ endpoints itself:
 - Nothing is sent anywhere except `api.politicsandwar.com`.
 - Telemetry is off by default and requires an explicitly configured,
   internet-reachable base URL.
+
+## Privacy casing (optional)
+
+`docker-compose.privacy.yml` runs Caddy in front of Lazarus so the public
+internet can reach only the tracking endpoints:
+
+- Caddy terminates TLS and exposes **only `/t/*`**; everything else returns 404.
+- Caddy keeps **no access log** and strips `X-Forwarded-For`, `X-Real-IP`, and
+  `Forwarded`, so Lazarus sees the proxy rather than the recipient.
+- Lazarus publishes only on `127.0.0.1:8055`; the dashboard never reaches the
+  internet.
+- Caddy still sees the connection in memory. This moves the observation point;
+  it does not make the IP invisible.
+
+```bash
+RELAY_DOMAIN=relay.example.com docker compose -f docker-compose.privacy.yml up -d --build
+```
+
+Point the domain's A/AAAA record at the host, allow ports 80 and 443, and open
+the dashboard at <http://127.0.0.1:8055>.
+
+Telemetry is hard-gated: `analyticsEnabled`, a public base URL, **and**
+`behindProxy` must all be true, or no pixel is embedded and no link is rewritten.
+The compose file sets `PUBLIC_BASE_URL=https://$RELAY_DOMAIN` and
+`BEHIND_PROXY=true`; enable the analytics toggle in the dashboard.
 
 ## Politics & War rules
 
@@ -265,8 +295,8 @@ repair and the rebrand:
 - **The API key is never returned** — the dashboard only receives a mask.
 - **Dependencies and toolchain are current**: Express 4.21, TypeScript 5.7,
   Node 20 target, `pkg`/Node 12 packaging removed, Docker added.
-- **Tests and lint**: 66 tests across the relay, config, database, HTML
-  compaction, locks, and HTTP surface; ESLint configured for TypeScript.
+- **Tests and lint**: 69 tests across the relay, config, database, HTML
+  compaction, locks, privacy, and HTTP surface; ESLint configured for TypeScript.
 
 ## Development
 
