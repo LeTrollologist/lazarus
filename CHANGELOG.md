@@ -3,6 +3,14 @@
 All notable changes to Lazarus. This project started as a rebuild of
 `bsnk-dev/bar3-server` 1.1.1 (MIT, 2022).
 
+## 2.4.2 — 2026-12-05
+
+### Fixed
+
+- Discord rejected command registration because `/test` declared its required
+  `confirm` option after the optional name options. Required options are now
+  ordered first, with a regression test over every command definition.
+
 ## 2.4.1 — 2026-12-05
 
 ### Added

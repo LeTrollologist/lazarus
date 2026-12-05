@@ -37,7 +37,7 @@ const GOOD = 0x8fe3b0;
 const BAD = 0xff5a3c;
 const GRAY = 0x828891;
 
-const COMMANDS = [
+export const COMMAND_DEFINITIONS = [
   new SlashCommandBuilder()
       .setName('status')
       .setDescription('Relay state, queue, locks, and 24-hour totals'),
@@ -75,6 +75,10 @@ const COMMANDS = [
           .setDescription('Politics & War nation id')
           .setRequired(true)
           .setMinValue(1))
+      .addBooleanOption((option) => option
+          .setName('confirm')
+          .setDescription('Confirm that this sends a real message')
+          .setRequired(true))
       .addStringOption((option) => option
           .setName('nation_name')
           .setDescription('Display name used in the message tokens')
@@ -82,11 +86,7 @@ const COMMANDS = [
       .addStringOption((option) => option
           .setName('leader_name')
           .setDescription('Leader name used in the message tokens')
-          .setRequired(false))
-      .addBooleanOption((option) => option
-          .setName('confirm')
-          .setDescription('Confirm that this sends a real message')
-          .setRequired(true)),
+          .setRequired(false)),
   new SlashCommandBuilder()
       .setName('help')
       .setDescription('List Lazarus commands and notification modes'),
@@ -202,9 +202,9 @@ class LazarusDiscordBot {
       if (!client.application) return;
 
       if (this.settings?.guildId) {
-        await client.application.commands.set(COMMANDS, this.settings.guildId);
+        await client.application.commands.set(COMMAND_DEFINITIONS, this.settings.guildId);
       } else {
-        await client.application.commands.set(COMMANDS);
+        await client.application.commands.set(COMMAND_DEFINITIONS);
       }
 
       console.log('[discord] slash commands registered');
