@@ -3,6 +3,27 @@
 All notable changes to Lazarus. This project started as a rebuild of
 `bsnk-dev/bar3-server` 1.1.1 (MIT, 2022).
 
+## 2.5.0 — 2026-12-05
+
+### Added
+
+- **Role pings for transmission notifications.** One role mention per post, not
+  per nation, and never for test-only batches. Batch summaries list each nation
+  on its own line with a Politics & War link.
+- **Global ping switch** in the Discord settings panel, persisted as
+  `discordPingsEnabled`.
+- **`/pings state:<on|off>`** adds or removes the ping role for the caller — the
+  role itself is the opt-out.
+- **Ping role provisioning.** `DISCORD_PING_ROLE_ID` is used when set; otherwise
+  the bot resolves a role by `DISCORD_PING_ROLE_NAME` (default
+  `Recruitment Pings`) and creates a mentionable one if it has Manage Roles.
+- `DISCORD_PING_ROLE_ID` and `DISCORD_PING_ROLE_NAME` in `.env.example` and both
+  compose files.
+
+### Changed
+
+- Config version is `v2.5`.
+
 ## 2.4.3 — 2026-12-05
 
 ### Added

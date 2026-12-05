@@ -4,6 +4,8 @@ export interface DiscordSettings {
   token: string;
   channelId: string;
   guildId: string;
+  pingRoleId: string;
+  pingRoleName: string;
   adminRoleIds: string[];
   adminUserIds: string[];
   notify: NotifyMode;
@@ -46,6 +48,8 @@ export function loadDiscordSettings(env: NodeJS.ProcessEnv = process.env): Disco
     token,
     channelId: env.DISCORD_CHANNEL_ID?.trim() ?? '',
     guildId: env.DISCORD_GUILD_ID?.trim() ?? '',
+    pingRoleId: env.DISCORD_PING_ROLE_ID?.trim() ?? '',
+    pingRoleName: env.DISCORD_PING_ROLE_NAME?.trim() || 'Recruitment Pings',
     adminRoleIds: csv(env.DISCORD_ADMIN_ROLE_IDS),
     adminUserIds: csv(env.DISCORD_ADMIN_USER_IDS),
     notify,

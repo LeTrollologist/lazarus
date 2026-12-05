@@ -7,7 +7,8 @@ test('returns defaults for an empty file', () => {
   const config = mergeConfig({});
 
   assert.equal(config.allianceName, 'Cerberus');
-  assert.equal(config.configVersion, 'v2.4');
+  assert.equal(config.configVersion, 'v2.5');
+  assert.equal(config.discordPingsEnabled, true);
   assert.ok(config.messageHTML.includes('Cerberus'));
 });
 
@@ -51,4 +52,10 @@ test('defaults to not being behind a proxy', () => {
   assert.equal(createDefaultConfig().behindProxy, false);
   assert.equal(mergeConfig({behindProxy: true}).behindProxy, true);
   assert.equal(mergeConfig({behindProxy: 'true'}).behindProxy, false);
+});
+
+test('only accepts booleans for Discord pings', () => {
+  assert.equal(createDefaultConfig().discordPingsEnabled, true);
+  assert.equal(mergeConfig({discordPingsEnabled: false}).discordPingsEnabled, false);
+  assert.equal(mergeConfig({discordPingsEnabled: 'no'}).discordPingsEnabled, true);
 });

@@ -114,6 +114,8 @@ relay behaves exactly as before. Put the values in `.env` (copy
 | `DISCORD_TOKEN` | — | Bot token; presence enables the bot |
 | `DISCORD_CHANNEL_ID` | — | Notifications and scheduled analytics channel |
 | `DISCORD_GUILD_ID` | — | Register slash commands instantly in this guild |
+| `DISCORD_PING_ROLE_ID` | — | Role mentioned on transmission posts |
+| `DISCORD_PING_ROLE_NAME` | `Recruitment Pings` | Role to resolve/create when no ID is set |
 | `DISCORD_ADMIN_ROLE_IDS` | — | Comma-separated role ids allowed to manage |
 | `DISCORD_ADMIN_USER_IDS` | — | Comma-separated user ids allowed to manage |
 | `DISCORD_NOTIFY` | `batch` | `all`, `batch`, or `off` |
@@ -125,7 +127,7 @@ relay behaves exactly as before. Put the values in `.env` (copy
 - `all` — one embed per transmission.
 - `batch` — a burst becomes one summary once the queue goes quiet; a lone send
   still posts a single embed. Counts, nation names, and failure reasons are
-  included, with every nation linked to its Politics & War page.
+  included, and every batch nation is linked on its own line.
 - `off` — no transmission posts. Scheduled analytics still run if a channel is
   configured.
 
@@ -142,7 +144,8 @@ P&W rejections and successes are.
 | `/sweep` | yes | Run a sweep now |
 | `/relay state:<on\|off>` | yes | Switch the relay |
 | `/clearqueue` | yes | Drop queued nations |
-| `/settings` | yes | Settings panel with relay, telemetry, editor, refresh buttons |
+| `/pings state:<on\|off>` | no | Add or remove the ping role on yourself |
+| `/settings` | yes | Settings panel with relay, telemetry, pings, editor, refresh buttons |
 | `/editor` | yes | Edit subject and message HTML in a modal |
 | `/test nation_id:<id> confirm:true` | yes | Real test send, starts the cooldown |
 | `/help` | no | Command list and notification mode |
@@ -155,12 +158,28 @@ The editor modal splits the HTML into two 4,000-character parts. Saving goes
 through the same config path as the dashboard, so locks and the invite
 placeholder still block sending.
 
+### Pings
+
+Transmission posts mention a configured role exactly once — not once per nation,
+and never for test-only batches. The role is the opt-out mechanism:
+
+- Set `DISCORD_PING_ROLE_ID`, or leave it blank and let the bot resolve/create
+  the role named by `DISCORD_PING_ROLE_NAME`. Creation needs **Manage Roles** and
+  a role position below the bot's highest role.
+- `/pings state:on|off` adds or removes the role from the caller.
+- `/settings` has a global **Pings on/off** button, stored as
+  `discordPingsEnabled` in `config.json`.
+
+If no role exists and the bot cannot create one, it logs the reason and sends
+notifications without a mention.
+
 ### Setup
 
 1. Create an application at <https://discord.com/developers/applications>, add a
    bot, and copy its token.
 2. Invite it with `bot` and `applications.commands` scopes. No privileged
-   intents are required.
+   intents are required. Add **Manage Roles** if you want the bot to create and
+   toggle the ping role.
 3. Put the token and channel id in `.env` (or set the environment variables) and
    start Lazarus.
 4. Run `/settings` in the server.
@@ -371,9 +390,9 @@ repair and the rebrand:
 - **The API key is never returned** — the dashboard only receives a mask.
 - **Dependencies and toolchain are current**: Express 4.21, TypeScript 5.7,
   Node 20 target, `pkg`/Node 12 packaging removed, Docker added.
-- **Tests and lint**: 86 tests across the relay, config, database, HTML
-  compaction, locks, privacy, Discord formatting/batching/commands, env loading,
-  and HTTP surface; ESLint configured for TypeScript.
+- **Tests and lint**: 90 tests across the relay, config, database, HTML
+  compaction, locks, privacy, Discord formatting/batching/commands/pings, env
+  loading, and HTTP surface; ESLint configured for TypeScript.
 
 ## Development
 

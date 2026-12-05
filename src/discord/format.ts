@@ -112,6 +112,19 @@ export function nationLinksText(nations: NationRef[], limit = 8): string {
   return nations.length > limit ? `${shown} +${nations.length - limit} more` : shown;
 }
 
+/** One linked nation per line, for batch embeds. */
+export function nationLinksList(nations: NationRef[], limit = 10): string {
+  if (nations.length === 0) return '—';
+
+  const lines = nations
+      .slice(0, limit)
+      .map((nation) => `• ${nationLink(nation.name, nation.nationId)}`);
+
+  if (nations.length > limit) lines.push(`• +${nations.length - limit} more`);
+
+  return lines.join('\n');
+}
+
 export function failuresText(
     failures: Array<{nation: string; nationId?: number; error: string}>,
     limit = 5,

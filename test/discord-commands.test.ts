@@ -31,6 +31,6 @@ test('Discord never sees a required option after an optional one', () => {
 test('all expected commands are registered', () => {
   assert.deepEqual(
       COMMAND_DEFINITIONS.map((command) => command.name).sort(),
-      ['analytics', 'clearqueue', 'editor', 'help', 'queue', 'relay', 'settings', 'status', 'sweep', 'test'],
+      ['analytics', 'clearqueue', 'editor', 'help', 'pings', 'queue', 'relay', 'settings', 'status', 'sweep', 'test'],
   );
 });

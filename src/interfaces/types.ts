@@ -18,6 +18,8 @@ export interface Config {
   analyticsEnabled: boolean;
   /** Confirms the relay is behind a logging-free proxy that strips forwarding headers. */
   behindProxy: boolean;
+  /** Global switch for Discord recruitment pings. */
+  discordPingsEnabled: boolean;
   /** How often the nation sweep runs, in milliseconds. */
   updatePeriodMilliseconds: number;
   /** How long a nation waits in the queue before it is messaged, in ms. */

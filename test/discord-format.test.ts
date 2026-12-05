@@ -7,6 +7,7 @@ import {
   isNotifiable,
   namesText,
   nationLink,
+  nationLinksList,
   nationLinksText,
   nationUrl,
   summarize,
@@ -92,6 +93,12 @@ test('hyperlinks every nation in a batch and in failures', () => {
   assert.equal(
       nationLinksText(nations),
       '[One](https://politicsandwar.com/nation/id=1), [Two](https://politicsandwar.com/nation/id=2)',
+  );
+
+  assert.equal(
+      nationLinksList(nations),
+      '• [One](https://politicsandwar.com/nation/id=1)\n' +
+      '• [Two](https://politicsandwar.com/nation/id=2)',
   );
 
   assert.match(

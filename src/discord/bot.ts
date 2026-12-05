@@ -9,6 +9,7 @@ import {
   GatewayIntentBits,
   MessageFlags,
   ModalBuilder,
+  PermissionFlagsBits,
   SlashCommandBuilder,
   TextInputBuilder,
   TextInputStyle,
@@ -16,6 +17,8 @@ import {
   type ChatInputCommandInteraction,
   type GuildMember,
   type Interaction,
+  type MessageCreateOptions,
+  type MessageMentionOptions,
   type ModalSubmitInteraction,
   type TextChannel,
 } from 'discord.js';
@@ -29,8 +32,9 @@ import nationSearch from '../services/nationSearch';
 import state from '../services/state';
 import {lockSummary} from '../utilities/locks';
 import {DiscordSettings, loadDiscordSettings} from './config';
-import {TransmissionNotice, isNotifiable, nationLink, nationLinksText, failuresText, summarize, toNotice} from './format';
+import {TransmissionNotice, isNotifiable, nationLink, nationLinksList, failuresText, summarize, toNotice} from './format';
 import {TransmissionBatcher} from './batcher';
+import {pingMention} from './pings';
 
 const ORANGE = 0xff6b1a;
 const GOOD = 0x8fe3b0;
@@ -61,6 +65,14 @@ export const COMMAND_DEFINITIONS = [
   new SlashCommandBuilder()
       .setName('clearqueue')
       .setDescription('Drop every queued nation (admin)'),
+  new SlashCommandBuilder()
+      .setName('pings')
+      .setDescription('Opt in or out of recruitment pings')
+      .addStringOption((option) => option
+          .setName('state')
+          .setDescription('Ping role membership')
+          .setRequired(true)
+          .addChoices({name: 'On', value: 'on'}, {name: 'Off', value: 'off'})),
   new SlashCommandBuilder()
       .setName('settings')
       .setDescription('Open the Lazarus settings panel (admin)'),
@@ -193,8 +205,65 @@ class LazarusDiscordBot {
       console.warn('[discord] no admin roles/users configured; only the guild owner can manage');
     }
 
+    if (this.settings) {
+      await this.resolvePingRole(client);
+    }
+
     await this.registerCommands(client);
     this.startAnalyticsLoop();
+  }
+
+  /**
+   * Resolve a ping role by id, then by name. If neither exists and the bot can
+   * manage roles, create a mentionable "Recruitment Pings" role.
+   */
+  private async resolvePingRole(client: Client<true>): Promise<void> {
+    const settings = this.settings;
+    if (!settings) return;
+
+    const guild = settings.guildId ?
+      client.guilds.cache.get(settings.guildId) :
+      client.guilds.cache.first();
+
+    if (!guild) {
+      console.warn('[discord] no guild available for a ping role');
+      return;
+    }
+
+    let role = settings.pingRoleId ?
+      (guild.roles.cache.get(settings.pingRoleId) ??
+        await guild.roles.fetch(settings.pingRoleId).catch(() => null)) :
+      null;
+
+    if (!role) {
+      role = guild.roles.cache.find((candidate) => candidate.name === settings.pingRoleName) ?? null;
+    }
+
+    if (!role) {
+      const me = guild.members.me ?? await guild.members.fetchMe();
+
+      if (!me.permissions.has(PermissionFlagsBits.ManageRoles)) {
+        console.warn(
+            `[discord] no "${settings.pingRoleName}" role and no Manage Roles permission; ` +
+            'create the role or set DISCORD_PING_ROLE_ID',
+        );
+        return;
+      }
+
+      role = await guild.roles.create({
+        name: settings.pingRoleName,
+        mentionable: true,
+        reason: 'Lazarus recruitment pings',
+      }).catch((error) => {
+        console.error('[discord] could not create the ping role:', error.message);
+        return null;
+      });
+    }
+
+    if (role) {
+      settings.pingRoleId = role.id;
+      console.log(`[discord] ping role @${role.name} (${role.id})`);
+    }
   }
 
   private async registerCommands(client: Client<true>): Promise<void> {
@@ -225,6 +294,20 @@ class LazarusDiscordBot {
 
   // ------------------------------------------------------------ notifications
 
+  private notificationOptions(embed: EmbedBuilder, onlyTests: boolean): MessageCreateOptions {
+    const roleId = this.settings?.pingRoleId;
+    const mention = pingMention(roleId, state.config.discordPingsEnabled, onlyTests);
+    const allowedMentions: MessageMentionOptions = mention && roleId ?
+      {roles: [roleId]} :
+      {parse: []};
+
+    return {
+      content: mention ?? undefined,
+      embeds: [embed],
+      allowedMentions,
+    };
+  }
+
   private async postSingle(notice: TransmissionNotice): Promise<void> {
     if (!this.channel) return;
 
@@ -245,7 +328,7 @@ class LazarusDiscordBot {
       embed.addFields({name: 'Reason', value: truncate(notice.error)});
     }
 
-    await this.channel.send({embeds: [embed]}).catch((error) => {
+    await this.channel.send(this.notificationOptions(embed, notice.test)).catch((error) => {
       console.error('[discord] could not post notification:', error.message);
     });
   }
@@ -265,7 +348,7 @@ class LazarusDiscordBot {
             {name: 'Sent', value: String(summary.ok), inline: true},
             {name: 'Failed', value: String(summary.failed), inline: true},
             {name: 'Tests', value: String(summary.tests), inline: true},
-            {name: `Nations (${summary.nations.length})`, value: truncate(nationLinksText(summary.nations))},
+            {name: `Nations (${summary.nations.length})`, value: truncate(nationLinksList(summary.nations))},
         )
         .setFooter({text: 'Lazarus · Cerberus Network'})
         .setTimestamp();
@@ -274,7 +357,8 @@ class LazarusDiscordBot {
       embed.addFields({name: 'Failures', value: truncate(failuresText(summary.failures))});
     }
 
-    await this.channel.send({embeds: [embed]}).catch((error) => {
+    const onlyTests = summary.total > 0 && summary.tests === summary.total;
+    await this.channel.send(this.notificationOptions(embed, onlyTests)).catch((error) => {
       console.error('[discord] could not post batch:', error.message);
     });
   }
@@ -366,6 +450,9 @@ class LazarusDiscordBot {
             {name: 'Relay', value: state.isApplicationOn ? 'ON' : 'OFF', inline: true},
             {name: 'Template', value: locks.count > 0 ? `${locks.count} lock(s) remaining` : 'Unlocked', inline: true},
             {name: 'Telemetry', value: this.telemetryText(), inline: true},
+            {name: 'Pings', value: !state.config.discordPingsEnabled ?
+              'Off' :
+              (this.settings?.pingRoleId ? `On — <@&${this.settings.pingRoleId}>` : 'On — role not set'), inline: true},
             {name: 'API key', value: maskKey(state.config.apiKey), inline: true},
             {name: 'Alliance', value: `${state.config.allianceName}${state.config.allianceId ? ` (${state.config.allianceId})` : ''}`, inline: true},
             {name: 'Public URL', value: state.config.publicBaseUrl || 'not set', inline: true},
@@ -385,6 +472,10 @@ class LazarusDiscordBot {
         new ButtonBuilder()
             .setCustomId('lz:analytics')
             .setLabel(state.config.analyticsEnabled ? 'Turn telemetry off' : 'Turn telemetry on')
+            .setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder()
+            .setCustomId('lz:pings')
+            .setLabel(state.config.discordPingsEnabled ? 'Turn pings off' : 'Turn pings on')
             .setStyle(ButtonStyle.Secondary),
         new ButtonBuilder()
             .setCustomId('lz:editor')
@@ -472,6 +563,78 @@ class LazarusDiscordBot {
     return false;
   }
 
+  private async handlePings(interaction: ChatInputCommandInteraction): Promise<void> {
+    if (!interaction.inCachedGuild()) {
+      await interaction.reply({
+        content: 'Use this in the server so Lazarus can manage the ping role.',
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
+    const roleId = this.settings?.pingRoleId;
+    if (!roleId) {
+      await interaction.reply({
+        content: 'Pings are not configured. Set `DISCORD_PING_ROLE_ID` and restart Lazarus.',
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
+    const guild = interaction.guild;
+    const role = guild.roles.cache.get(roleId) ??
+      await guild.roles.fetch(roleId).catch(() => null);
+
+    if (!role) {
+      await interaction.reply({
+        content: 'The configured ping role no longer exists. Ask an admin to update `DISCORD_PING_ROLE_ID`.',
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
+    const me = guild.members.me ?? await guild.members.fetchMe();
+    if (!me.permissions.has(PermissionFlagsBits.ManageRoles)) {
+      await interaction.reply({
+        content: 'Lazarus needs the **Manage Roles** permission to opt you in or out.',
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
+    if (!role.editable) {
+      await interaction.reply({
+        content: 'That role is above Lazarus or managed by an integration. Ask an admin to move the bot role higher.',
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
+    const on = interaction.options.getString('state', true) === 'on';
+    const member = interaction.member as GuildMember;
+
+    try {
+      if (on) {
+        await member.roles.add(role, 'Lazarus ping opt-in');
+      } else {
+        await member.roles.remove(role, 'Lazarus ping opt-out');
+      }
+    } catch (error) {
+      await interaction.reply({
+        content: `Could not update the role: ${(error as Error).message}`,
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
+    const globalNote = state.config.discordPingsEnabled ? '' : ' Global pings are currently off.';
+
+    await interaction.reply({
+      content: `Pings **${on ? 'enabled' : 'disabled'}** for you.${globalNote}`,
+      flags: MessageFlags.Ephemeral,
+    });
+  }
+
   private async handleCommand(interaction: ChatInputCommandInteraction): Promise<void> {
     const command = interaction.commandName;
 
@@ -482,6 +645,11 @@ class LazarusDiscordBot {
 
     if (command === 'status') {
       await interaction.reply({embeds: [await this.statusEmbed()], flags: MessageFlags.Ephemeral});
+      return;
+    }
+
+    if (command === 'pings') {
+      await this.handlePings(interaction);
       return;
     }
 
@@ -594,6 +762,14 @@ class LazarusDiscordBot {
         break;
       }
 
+      case 'lz:pings': {
+        state.writeConfig({
+          ...state.config,
+          discordPingsEnabled: !state.config.discordPingsEnabled,
+        });
+        break;
+      }
+
       case 'lz:editor': {
         await interaction.showModal(this.editorModal());
         return;
@@ -689,6 +865,7 @@ class LazarusDiscordBot {
           '`/sweep` — run a sweep now',
           '`/relay state:<on|off>` — switch the relay',
           '`/clearqueue` — drop queued nations',
+          '`/pings state:<on|off>` — opt in or out of recruitment pings',
           '',
           '**Template**',
           '`/settings` — admin panel with buttons',

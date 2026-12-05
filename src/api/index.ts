@@ -237,6 +237,9 @@ function configFromRequest(body: Record<string, unknown>): Config | null {
     messageHTML: html,
     analyticsEnabled: typeof body.analyticsEnabled === 'boolean' ? body.analyticsEnabled : current.analyticsEnabled,
     behindProxy: typeof body.behindProxy === 'boolean' ? body.behindProxy : current.behindProxy,
+    discordPingsEnabled: typeof body.discordPingsEnabled === 'boolean' ?
+      body.discordPingsEnabled :
+      current.discordPingsEnabled,
     updatePeriodMilliseconds: typeof body.updatePeriodMilliseconds === 'number' ?
       body.updatePeriodMilliseconds :
       current.updatePeriodMilliseconds,
