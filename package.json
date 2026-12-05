@@ -1,6 +1,6 @@
 {
   "name": "lazarus-server",
-  "version": "2.4.2",
+  "version": "2.4.3",
   "description": "Lazarus — the Cerberus Network recruitment relay for Politics & War.",
   "main": "./build/src/index.js",
   "bin": {

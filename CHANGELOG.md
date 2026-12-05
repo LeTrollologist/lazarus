@@ -3,6 +3,15 @@
 All notable changes to Lazarus. This project started as a rebuild of
 `bsnk-dev/bar3-server` 1.1.1 (MIT, 2022).
 
+## 2.4.3 — 2026-12-05
+
+### Added
+
+- Discord embeds now link every nation to its Politics & War page:
+  `https://politicsandwar.com/nation/id=<id>`. Single transmissions hyperlink the
+  nation name; batch summaries and failure lists hyperlink each nation too.
+  Markdown characters in nation names are escaped.
+
 ## 2.4.2 — 2026-12-05
 
 ### Fixed

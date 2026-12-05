@@ -125,7 +125,7 @@ relay behaves exactly as before. Put the values in `.env` (copy
 - `all` — one embed per transmission.
 - `batch` — a burst becomes one summary once the queue goes quiet; a lone send
   still posts a single embed. Counts, nation names, and failure reasons are
-  included.
+  included, with every nation linked to its Politics & War page.
 - `off` — no transmission posts. Scheduled analytics still run if a channel is
   configured.
 
@@ -371,7 +371,7 @@ repair and the rebrand:
 - **The API key is never returned** — the dashboard only receives a mask.
 - **Dependencies and toolchain are current**: Express 4.21, TypeScript 5.7,
   Node 20 target, `pkg`/Node 12 packaging removed, Docker added.
-- **Tests and lint**: 83 tests across the relay, config, database, HTML
+- **Tests and lint**: 86 tests across the relay, config, database, HTML
   compaction, locks, privacy, Discord formatting/batching/commands, env loading,
   and HTTP surface; ESLint configured for TypeScript.
 

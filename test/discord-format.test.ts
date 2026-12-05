@@ -6,6 +6,9 @@ import {
   failuresText,
   isNotifiable,
   namesText,
+  nationLink,
+  nationLinksText,
+  nationUrl,
   summarize,
   toNotice,
 } from '../src/discord/format';
@@ -56,8 +59,45 @@ test('summarizes successes, failures, tests, and unique names', () => {
     failed: 1,
     tests: 1,
     names: ['Drakonia'],
-    failures: [{nation: 'Drakonia', error: 'Rejected.'}],
+    nations: [
+      {name: 'Drakonia', nationId: 813610},
+      {name: 'Drakonia', nationId: 2},
+    ],
+    failures: [{nation: 'Drakonia', nationId: 813610, error: 'Rejected.'}],
   });
+});
+
+test('builds Politics & War nation links', () => {
+  assert.equal(nationUrl(813610), 'https://politicsandwar.com/nation/id=813610');
+  assert.equal(
+      nationLink('Drakonia', 813610),
+      '[Drakonia](https://politicsandwar.com/nation/id=813610)',
+  );
+  assert.equal(nationLink('No Id', 0), 'No Id');
+});
+
+test('escapes markdown in nation names', () => {
+  assert.equal(
+      nationLink('A[1]_*', 7),
+      '[A\\[1\\]\\_\\*](https://politicsandwar.com/nation/id=7)',
+  );
+});
+
+test('hyperlinks every nation in a batch and in failures', () => {
+  const nations = [
+    {name: 'One', nationId: 1},
+    {name: 'Two', nationId: 2},
+  ];
+
+  assert.equal(
+      nationLinksText(nations),
+      '[One](https://politicsandwar.com/nation/id=1), [Two](https://politicsandwar.com/nation/id=2)',
+  );
+
+  assert.match(
+      failuresText([{nation: 'One', nationId: 1, error: 'Rejected.'}]),
+      /\[One\]\(https:\/\/politicsandwar\.com\/nation\/id=1\)/,
+  );
 });
 
 test('truncates long name and failure lists', () => {

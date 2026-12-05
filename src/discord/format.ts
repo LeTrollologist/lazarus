@@ -10,18 +10,38 @@ export interface TransmissionNotice {
   time: number;
 }
 
+export interface NationRef {
+  name: string;
+  nationId: number;
+}
+
 export interface BatchSummary {
   total: number;
   ok: number;
   failed: number;
   tests: number;
   names: string[];
-  failures: Array<{nation: string; error: string}>;
+  nations: NationRef[];
+  failures: Array<{nation: string; nationId: number; error: string}>;
 }
 
 /** Internal guard failures are not worth a Discord post. */
 const IGNORED_FAILURES =
   /template is locked|already messaged|in flight|No Politics & War API key|positive integer|REPLACE_WITH_INVITE/i;
+
+export function nationUrl(nationId: number): string {
+  return `https://politicsandwar.com/nation/id=${nationId}`;
+}
+
+function escapeMarkdown(value: string): string {
+  return value.replace(/([\\*_~`|>[\]()])/g, '\\$1');
+}
+
+/** `[Name](https://politicsandwar.com/nation/id=...)`, or plain text if no id. */
+export function nationLink(name: string, nationId: number): string {
+  const safe = escapeMarkdown(name);
+  return nationId > 0 ? `[${safe}](${nationUrl(nationId)})` : safe;
+}
 
 export function toNotice(message: Message): TransmissionNotice {
   const target = message.nation as {nation_id?: number; nation?: string; leader?: string};
@@ -43,17 +63,32 @@ export function isNotifiable(notice: TransmissionNotice): boolean {
 }
 
 export function summarize(notices: TransmissionNotice[]): BatchSummary {
-  const names = [...new Set(notices.map((notice) => notice.nation))];
-  const failures = notices
-      .filter((notice) => !notice.ok)
-      .map((notice) => ({nation: notice.nation, error: notice.error ?? 'Unknown error'}));
+  const byId = new Map<number, NationRef>();
+  const failures: BatchSummary['failures'] = [];
+
+  for (const notice of notices) {
+    if (!byId.has(notice.nationId)) {
+      byId.set(notice.nationId, {name: notice.nation, nationId: notice.nationId});
+    }
+
+    if (!notice.ok) {
+      failures.push({
+        nation: notice.nation,
+        nationId: notice.nationId,
+        error: notice.error ?? 'Unknown error',
+      });
+    }
+  }
+
+  const nations = [...byId.values()];
 
   return {
     total: notices.length,
     ok: notices.filter((notice) => notice.ok).length,
     failed: failures.length,
     tests: notices.filter((notice) => notice.test).length,
-    names,
+    names: [...new Set(nations.map((nation) => nation.name))],
+    nations,
     failures,
   };
 }
@@ -65,15 +100,28 @@ export function namesText(names: string[], limit = 8): string {
   return names.length > limit ? `${shown} +${names.length - limit} more` : shown;
 }
 
+/** Nation names hyperlinked to their Politics & War pages. */
+export function nationLinksText(nations: NationRef[], limit = 8): string {
+  if (nations.length === 0) return '—';
+
+  const shown = nations
+      .slice(0, limit)
+      .map((nation) => nationLink(nation.name, nation.nationId))
+      .join(', ');
+
+  return nations.length > limit ? `${shown} +${nations.length - limit} more` : shown;
+}
+
 export function failuresText(
-    failures: Array<{nation: string; error: string}>,
+    failures: Array<{nation: string; nationId?: number; error: string}>,
     limit = 5,
 ): string {
   if (failures.length === 0) return '—';
 
   const shown = failures
       .slice(0, limit)
-      .map((failure) => `**${failure.nation}** — ${failure.error}`)
+      .map((failure) =>
+        `**${nationLink(failure.nation, failure.nationId ?? 0)}** — ${failure.error}`)
       .join('\n');
 
   return failures.length > limit ? `${shown}\n+${failures.length - limit} more` : shown;

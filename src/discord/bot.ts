@@ -29,7 +29,7 @@ import nationSearch from '../services/nationSearch';
 import state from '../services/state';
 import {lockSummary} from '../utilities/locks';
 import {DiscordSettings, loadDiscordSettings} from './config';
-import {TransmissionNotice, isNotifiable, namesText, failuresText, summarize, toNotice} from './format';
+import {TransmissionNotice, isNotifiable, nationLink, nationLinksText, failuresText, summarize, toNotice} from './format';
 import {TransmissionBatcher} from './batcher';
 
 const ORANGE = 0xff6b1a;
@@ -234,7 +234,7 @@ class LazarusDiscordBot {
           (notice.test ? 'Test transmission delivered' : 'Transmission delivered') :
           'Transmission failed')
         .addFields(
-            {name: 'Nation', value: `${notice.nation} (#${notice.nationId})`, inline: true},
+            {name: 'Nation', value: `${nationLink(notice.nation, notice.nationId)} (#${notice.nationId})`, inline: true},
             {name: 'Leader', value: notice.leader, inline: true},
             {name: 'Mode', value: notice.test ? 'Test' : 'Recruitment', inline: true},
         )
@@ -265,7 +265,7 @@ class LazarusDiscordBot {
             {name: 'Sent', value: String(summary.ok), inline: true},
             {name: 'Failed', value: String(summary.failed), inline: true},
             {name: 'Tests', value: String(summary.tests), inline: true},
-            {name: `Nations (${summary.names.length})`, value: truncate(namesText(summary.names))},
+            {name: `Nations (${summary.nations.length})`, value: truncate(nationLinksText(summary.nations))},
         )
         .setFooter({text: 'Lazarus · Cerberus Network'})
         .setTimestamp();
