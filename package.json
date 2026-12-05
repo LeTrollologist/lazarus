@@ -1,6 +1,6 @@
 {
   "name": "lazarus-server",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "description": "Lazarus — the Cerberus Network recruitment relay for Politics & War.",
   "main": "./build/src/index.js",
   "bin": {
@@ -10,7 +10,7 @@
     "start": "node ./build/src/index.js",
     "dev": "tsx watch ./src/index.ts",
     "build": "tsc -p tsconfig.json",
-    "test": "tsx --test test/api.test.ts test/config.test.ts test/database.test.ts test/discord-batcher.test.ts test/discord-format.test.ts test/html.test.ts test/locks.test.ts test/messages.test.ts test/nationSearch.test.ts test/privacy.test.ts test/templating.test.ts",
+    "test": "tsx --test test/api.test.ts test/config.test.ts test/database.test.ts test/discord-batcher.test.ts test/discord-format.test.ts test/env.test.ts test/html.test.ts test/locks.test.ts test/messages.test.ts test/nationSearch.test.ts test/privacy.test.ts test/templating.test.ts",
     "lint": "eslint \"src/**/*.ts\" \"test/**/*.ts\"",
     "assets": "python scripts/make_brand_assets.py",
     "prestart": "npm run build"

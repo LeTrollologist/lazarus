@@ -106,7 +106,8 @@ itself ends with a permanent fan-project disclaimer.
 
 The bot runs inside the Lazarus process and uses only the **Guilds** intent — no
 message content, no member list. Without `DISCORD_TOKEN` it stays off and the
-relay behaves exactly as before.
+relay behaves exactly as before. Put the values in `.env` (copy
+`.env.example`) or the shell/Docker environment; real environment variables win.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
@@ -160,7 +161,8 @@ placeholder still block sending.
    bot, and copy its token.
 2. Invite it with `bot` and `applications.commands` scopes. No privileged
    intents are required.
-3. Set the environment variables and start Lazarus.
+3. Put the token and channel id in `.env` (or set the environment variables) and
+   start Lazarus.
 4. Run `/settings` in the server.
 
 Docker users can pass the same variables to `docker-compose.yml` or
@@ -176,12 +178,17 @@ Requires **Node.js 20+**.
 ```bash
 git clone https://github.com/LeTrollologist/lazarus.git
 cd lazarus
+cp .env.example .env
 npm install
 npm start
 ```
 
-`npm start` compiles the TypeScript and serves the dashboard at
-<http://localhost:8055>.
+Open `.env` and fill in the Discord values if you want the bot; the relay itself
+needs nothing there. `npm start` compiles the TypeScript and serves the dashboard
+at <http://localhost:8055>.
+
+Lazarus loads `.env` from its working directory (then the launch directory) and
+never overrides real shell or Docker variables.
 
 On first run, the activation panel asks for:
 
@@ -364,9 +371,9 @@ repair and the rebrand:
 - **The API key is never returned** — the dashboard only receives a mask.
 - **Dependencies and toolchain are current**: Express 4.21, TypeScript 5.7,
   Node 20 target, `pkg`/Node 12 packaging removed, Docker added.
-- **Tests and lint**: 77 tests across the relay, config, database, HTML
-  compaction, locks, privacy, Discord formatting/batching, and HTTP surface;
-  ESLint configured for TypeScript.
+- **Tests and lint**: 81 tests across the relay, config, database, HTML
+  compaction, locks, privacy, Discord formatting/batching, env loading, and HTTP
+  surface; ESLint configured for TypeScript.
 
 ## Development
 

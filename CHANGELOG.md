@@ -3,6 +3,15 @@
 All notable changes to Lazarus. This project started as a rebuild of
 `bsnk-dev/bar3-server` 1.1.1 (MIT, 2022).
 
+## 2.4.1 — 2026-12-05
+
+### Added
+
+- **`.env` loading.** Lazarus reads `.env` from its working directory, then the
+  launch directory, without overriding real shell or Docker variables.
+- **`.env.example`** with every Discord and privacy-casing variable documented.
+- `.env` is gitignored.
+
 ## 2.4.0 — 2026-12-05
 
 ### Added

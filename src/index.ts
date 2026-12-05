@@ -1,8 +1,10 @@
 import chalk from 'chalk';
+import {join} from 'node:path';
 
 import {createApp} from './api';
 import {BRAND} from './brand';
 import {discordBot} from './discord/bot';
+import {loadEnvFile} from './env';
 import scheduler from './jobs/scheduler';
 import {parseArguments} from './loaders/arguments';
 import database from './services/database';
@@ -13,6 +15,16 @@ const ORANGE = '#FF6B1A';
 
 async function main(): Promise<void> {
   parseArguments();
+
+  const envDirs = [state.workingDir, process.cwd()]
+      .filter((dir, index, all) => all.indexOf(dir) === index);
+  let envLoaded: string | null = null;
+
+  for (const dir of envDirs) {
+    if (loadEnvFile(dir) && !envLoaded) envLoaded = dir;
+  }
+
+  if (envLoaded) console.log(`[env] loaded ${join(envLoaded, '.env')}`);
 
   await database.init(state.workingDir);
   state.initState();

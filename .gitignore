@@ -15,6 +15,11 @@ state.json
 # local npm cache (never commit)
 .npm-cache/
 
+# local environment (never commit)
+.env
+.env.*
+!.env.example
+
 # local message backups
 message-backup-*.html
 
