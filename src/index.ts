@@ -2,6 +2,7 @@ import chalk from 'chalk';
 
 import {createApp} from './api';
 import {BRAND} from './brand';
+import {discordBot} from './discord/bot';
 import scheduler from './jobs/scheduler';
 import {parseArguments} from './loaders/arguments';
 import database from './services/database';
@@ -23,10 +24,12 @@ async function main(): Promise<void> {
   });
 
   scheduler.start();
+  void discordBot.start();
 
   const shutdown = (signal: string) => {
     console.log(`\n${signal} received; closing the relay.`);
     scheduler.stop();
+    discordBot.stop();
 
     server.close(async () => {
       await database.compact().catch(() => undefined);

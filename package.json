@@ -1,6 +1,6 @@
 {
   "name": "lazarus-server",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "Lazarus — the Cerberus Network recruitment relay for Politics & War.",
   "main": "./build/src/index.js",
   "bin": {
@@ -10,7 +10,7 @@
     "start": "node ./build/src/index.js",
     "dev": "tsx watch ./src/index.ts",
     "build": "tsc -p tsconfig.json",
-    "test": "tsx --test test/api.test.ts test/config.test.ts test/database.test.ts test/html.test.ts test/locks.test.ts test/messages.test.ts test/nationSearch.test.ts test/privacy.test.ts test/templating.test.ts",
+    "test": "tsx --test test/api.test.ts test/config.test.ts test/database.test.ts test/discord-batcher.test.ts test/discord-format.test.ts test/html.test.ts test/locks.test.ts test/messages.test.ts test/nationSearch.test.ts test/privacy.test.ts test/templating.test.ts",
     "lint": "eslint \"src/**/*.ts\" \"test/**/*.ts\"",
     "assets": "python scripts/make_brand_assets.py",
     "prestart": "npm run build"
@@ -31,6 +31,7 @@
   ],
   "dependencies": {
     "chalk": "^4.1.2",
+    "discord.js": "^14.28.1",
     "express": "^4.21.2",
     "nedb": "^1.8.0",
     "node-html-parser": "^6.1.13",
@@ -44,10 +45,10 @@
     "@types/node": "^20.17.10",
     "@types/superagent": "^8.1.9",
     "@types/yargs": "^17.0.33",
-    "eslint": "^8.57.1",
-    "eslint-config-google": "^0.14.0",
     "@typescript-eslint/eslint-plugin": "^8.18.0",
     "@typescript-eslint/parser": "^8.18.0",
+    "eslint": "^8.57.1",
+    "eslint-config-google": "^0.14.0",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2"
   }

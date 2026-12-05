@@ -3,6 +3,27 @@
 All notable changes to Lazarus. This project started as a rebuild of
 `bsnk-dev/bar3-server` 1.1.1 (MIT, 2022).
 
+## 2.4.0 — 2026-12-05
+
+### Added
+
+- **Optional Discord bot** in the same process, using only the Guilds intent.
+  - Transmission posts in `all`, `batch`, or `off` mode; batched bursts collapse
+    into one summary after a quiet window.
+  - Scheduled analytics every six hours, plus `/analytics` on demand.
+  - Slash commands: `/status`, `/analytics`, `/queue`, `/sweep`, `/relay`,
+    `/clearqueue`, `/settings`, `/editor`, `/test`, `/help`.
+  - Admin settings panel with relay, telemetry, editor, and refresh buttons.
+  - Modal editor for subject and HTML (split into two 4,000-character parts).
+  - Admin gating by role or user id, falling back to the guild owner.
+- In-process transmission event bus so the bot stays optional.
+- Discord environment pass-through in both compose files.
+
+### Changed
+
+- Adds `discord.js` 14.
+- Config version is `v2.4`.
+
 ## 2.3.0 — 2026-12-04
 
 ### Added

@@ -7,7 +7,7 @@ test('returns defaults for an empty file', () => {
   const config = mergeConfig({});
 
   assert.equal(config.allianceName, 'Cerberus');
-  assert.equal(config.configVersion, 'v2.3');
+  assert.equal(config.configVersion, 'v2.4');
   assert.ok(config.messageHTML.includes('Cerberus'));
 });
 

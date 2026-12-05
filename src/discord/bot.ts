@@ -1,0 +1,709 @@
+import {
+  ActionRowBuilder,
+  ActivityType,
+  ButtonBuilder,
+  ButtonStyle,
+  Client,
+  EmbedBuilder,
+  Events,
+  GatewayIntentBits,
+  MessageFlags,
+  ModalBuilder,
+  SlashCommandBuilder,
+  TextInputBuilder,
+  TextInputStyle,
+  type ButtonInteraction,
+  type ChatInputCommandInteraction,
+  type GuildMember,
+  type Interaction,
+  type ModalSubmitInteraction,
+  type TextChannel,
+} from 'discord.js';
+
+import {Message} from '../interfaces/types';
+import analytics from '../services/analytics';
+import database from '../services/database';
+import events from '../services/events';
+import messages from '../services/messages';
+import nationSearch from '../services/nationSearch';
+import state from '../services/state';
+import {lockSummary} from '../utilities/locks';
+import {DiscordSettings, loadDiscordSettings} from './config';
+import {TransmissionNotice, isNotifiable, namesText, failuresText, summarize, toNotice} from './format';
+import {TransmissionBatcher} from './batcher';
+
+const ORANGE = 0xff6b1a;
+const GOOD = 0x8fe3b0;
+const BAD = 0xff5a3c;
+const GRAY = 0x828891;
+
+const COMMANDS = [
+  new SlashCommandBuilder()
+      .setName('status')
+      .setDescription('Relay state, queue, locks, and 24-hour totals'),
+  new SlashCommandBuilder()
+      .setName('analytics')
+      .setDescription('Sends, opens, clicks, campaigns, and API quota'),
+  new SlashCommandBuilder()
+      .setName('queue')
+      .setDescription('Show the current send queue'),
+  new SlashCommandBuilder()
+      .setName('sweep')
+      .setDescription('Run a nation sweep now (admin)'),
+  new SlashCommandBuilder()
+      .setName('relay')
+      .setDescription('Turn the relay on or off (admin)')
+      .addStringOption((option) => option
+          .setName('state')
+          .setDescription('Desired relay state')
+          .setRequired(true)
+          .addChoices({name: 'On', value: 'on'}, {name: 'Off', value: 'off'})),
+  new SlashCommandBuilder()
+      .setName('clearqueue')
+      .setDescription('Drop every queued nation (admin)'),
+  new SlashCommandBuilder()
+      .setName('settings')
+      .setDescription('Open the Lazarus settings panel (admin)'),
+  new SlashCommandBuilder()
+      .setName('editor')
+      .setDescription('Edit the subject and message HTML in a modal (admin)'),
+  new SlashCommandBuilder()
+      .setName('test')
+      .setDescription('Send a real test message and start its cooldown (admin)')
+      .addIntegerOption((option) => option
+          .setName('nation_id')
+          .setDescription('Politics & War nation id')
+          .setRequired(true)
+          .setMinValue(1))
+      .addStringOption((option) => option
+          .setName('nation_name')
+          .setDescription('Display name used in the message tokens')
+          .setRequired(false))
+      .addStringOption((option) => option
+          .setName('leader_name')
+          .setDescription('Leader name used in the message tokens')
+          .setRequired(false))
+      .addBooleanOption((option) => option
+          .setName('confirm')
+          .setDescription('Confirm that this sends a real message')
+          .setRequired(true)),
+  new SlashCommandBuilder()
+      .setName('help')
+      .setDescription('List Lazarus commands and notification modes'),
+].map((command) => command.toJSON());
+
+function truncate(value: string, length = 1024): string {
+  return value.length > length ? `${value.slice(0, length - 1)}…` : value;
+}
+
+function duration(ms: number): string {
+  if (ms < 60_000) return `${Math.max(1, Math.round(ms / 1000))} s`;
+
+  const minutes = Math.round(ms / 60_000);
+  if (minutes < 60) return `${minutes} min`;
+  return `${(minutes / 60).toFixed(minutes % 60 === 0 ? 0 : 1)} h`;
+}
+
+function maskKey(apiKey: string): string {
+  if (!apiKey) return 'not set';
+  return apiKey.length <= 4 ? '••••' : `••••${apiKey.slice(-4)}`;
+}
+
+class LazarusDiscordBot {
+  private client: Client | null = null;
+  private settings: DiscordSettings | null = null;
+  private channel: TextChannel | null = null;
+  private batcher: TransmissionBatcher | null = null;
+  private analyticsTimer: NodeJS.Timeout | null = null;
+
+  async start(): Promise<void> {
+    this.settings = loadDiscordSettings();
+
+    if (!this.settings) {
+      console.log('[discord] disabled (no DISCORD_TOKEN)');
+      return;
+    }
+
+    this.batcher = new TransmissionBatcher(
+        this.settings.batchWindowMs,
+        (items) => void this.postBatch(items),
+    );
+
+    events.on('transmission', this.onTransmission);
+
+    const client = new Client({intents: [GatewayIntentBits.Guilds]});
+    this.client = client;
+
+    client.once(Events.ClientReady, (ready) => void this.onReady(ready));
+    client.on(Events.InteractionCreate, (interaction) => void this.onInteraction(interaction));
+    client.on(Events.Error, (error) => console.error('[discord] client error:', error.message));
+
+    try {
+      await client.login(this.settings.token);
+    } catch (error) {
+      console.error('[discord] login failed:', (error as Error).message);
+      client.destroy();
+      this.client = null;
+    }
+  }
+
+  stop(): void {
+    events.off('transmission', this.onTransmission);
+    this.batcher?.stop();
+
+    if (this.analyticsTimer) clearInterval(this.analyticsTimer);
+    this.analyticsTimer = null;
+
+    this.client?.destroy();
+    this.client = null;
+  }
+
+  private onTransmission = (message: Message): void => {
+    if (!this.settings || !this.channel || this.settings.notify === 'off') return;
+
+    const notice = toNotice(message);
+    if (!isNotifiable(notice)) return;
+
+    if (this.settings.notify === 'all') {
+      void this.postSingle(notice);
+      return;
+    }
+
+    this.batcher?.add(notice);
+  };
+
+  private async onReady(client: Client<true>): Promise<void> {
+    console.log(`[discord] ${client.user.tag} online`);
+
+    client.user.setActivity('the Cerberus recruitment feed', {type: ActivityType.Watching});
+
+    if (this.settings?.channelId) {
+      const channel = await client.channels.fetch(this.settings.channelId).catch(() => null);
+
+      if (channel?.isTextBased()) {
+        this.channel = channel as TextChannel;
+      } else {
+        console.error(`[discord] channel ${this.settings.channelId} not found or not text`);
+      }
+    } else {
+      console.warn('[discord] no DISCORD_CHANNEL_ID; notifications and reports are disabled');
+    }
+
+    if (!this.settings?.adminRoleIds.length && !this.settings?.adminUserIds.length) {
+      console.warn('[discord] no admin roles/users configured; only the guild owner can manage');
+    }
+
+    await this.registerCommands(client);
+    this.startAnalyticsLoop();
+  }
+
+  private async registerCommands(client: Client<true>): Promise<void> {
+    try {
+      if (!client.application) return;
+
+      if (this.settings?.guildId) {
+        await client.application.commands.set(COMMANDS, this.settings.guildId);
+      } else {
+        await client.application.commands.set(COMMANDS);
+      }
+
+      console.log('[discord] slash commands registered');
+    } catch (error) {
+      console.error('[discord] command registration failed:', (error as Error).message);
+    }
+  }
+
+  private startAnalyticsLoop(): void {
+    const interval = this.settings?.analyticsIntervalMs ?? 0;
+    if (!this.channel || interval <= 0) return;
+
+    this.analyticsTimer = setInterval(() => {
+      void this.postAnalytics();
+    }, interval);
+    this.analyticsTimer.unref?.();
+  }
+
+  // ------------------------------------------------------------ notifications
+
+  private async postSingle(notice: TransmissionNotice): Promise<void> {
+    if (!this.channel) return;
+
+    const embed = new EmbedBuilder()
+        .setColor(notice.ok ? (notice.test ? GRAY : GOOD) : BAD)
+        .setTitle(notice.ok ?
+          (notice.test ? 'Test transmission delivered' : 'Transmission delivered') :
+          'Transmission failed')
+        .addFields(
+            {name: 'Nation', value: `${notice.nation} (#${notice.nationId})`, inline: true},
+            {name: 'Leader', value: notice.leader, inline: true},
+            {name: 'Mode', value: notice.test ? 'Test' : 'Recruitment', inline: true},
+        )
+        .setFooter({text: 'Lazarus · Cerberus Network'})
+        .setTimestamp(notice.time);
+
+    if (!notice.ok && notice.error) {
+      embed.addFields({name: 'Reason', value: truncate(notice.error)});
+    }
+
+    await this.channel.send({embeds: [embed]}).catch((error) => {
+      console.error('[discord] could not post notification:', error.message);
+    });
+  }
+
+  private async postBatch(items: TransmissionNotice[]): Promise<void> {
+    if (!this.channel) return;
+    if (items.length === 1) {
+      await this.postSingle(items[0]);
+      return;
+    }
+
+    const summary = summarize(items);
+    const embed = new EmbedBuilder()
+        .setColor(summary.failed > 0 ? ORANGE : GOOD)
+        .setTitle(`Batch complete — ${summary.ok} sent${summary.failed > 0 ? `, ${summary.failed} failed` : ''}`)
+        .addFields(
+            {name: 'Sent', value: String(summary.ok), inline: true},
+            {name: 'Failed', value: String(summary.failed), inline: true},
+            {name: 'Tests', value: String(summary.tests), inline: true},
+            {name: `Nations (${summary.names.length})`, value: truncate(namesText(summary.names))},
+        )
+        .setFooter({text: 'Lazarus · Cerberus Network'})
+        .setTimestamp();
+
+    if (summary.failed > 0) {
+      embed.addFields({name: 'Failures', value: truncate(failuresText(summary.failures))});
+    }
+
+    await this.channel.send({embeds: [embed]}).catch((error) => {
+      console.error('[discord] could not post batch:', error.message);
+    });
+  }
+
+  private async postAnalytics(): Promise<void> {
+    if (!this.channel) return;
+
+    const embed = await this.analyticsEmbed();
+    await this.channel.send({embeds: [embed]}).catch((error) => {
+      console.error('[discord] could not post analytics:', error.message);
+    });
+  }
+
+  // ------------------------------------------------------------------- embeds
+
+  private telemetryText(): string {
+    if (!state.config.analyticsEnabled) return 'Off';
+    if (!state.config.behindProxy) return 'Suppressed — no proxy declaration';
+    if (!state.hasPublicBaseUrl()) return 'Suppressed — public URL not reachable';
+    return 'Active';
+  }
+
+  private async statusEmbed(): Promise<EmbedBuilder> {
+    const messaged = await database
+        .countMessagedSince(Date.now() - 24 * 60 * 60 * 1000)
+        .catch(() => 0);
+    const locks = lockSummary(state.config.messageHTML, state.config.messageSubject);
+    const sweep = state.lastSweep;
+
+    return new EmbedBuilder()
+        .setColor(state.isApplicationOn ? ORANGE : GRAY)
+        .setTitle('Lazarus status')
+        .addFields(
+            {name: 'Relay', value: state.isApplicationOn ? 'ON' : 'OFF', inline: true},
+            {name: 'Queue', value: String(messages.queueSize), inline: true},
+            {name: 'Sent 24h', value: String(messaged), inline: true},
+            {name: 'Template', value: locks.count > 0 ? `${locks.count} lock(s) remaining` : 'Unlocked', inline: true},
+            {name: 'Telemetry', value: this.telemetryText(), inline: true},
+            {name: 'Last sweep', value: sweep.at ?
+              `<t:${Math.floor(sweep.at / 1000)}:R> · ${sweep.found} found · ${sweep.queued} queued` :
+              'No sweep yet', inline: true},
+        )
+        .setFooter({text: 'Lazarus · Cerberus Network'})
+        .setTimestamp();
+  }
+
+  private async analyticsEmbed(): Promise<EmbedBuilder> {
+    const [messaged, campaigns] = await Promise.all([
+      database.countMessagedSince(Date.now() - 24 * 60 * 60 * 1000).catch(() => 0),
+      analytics.listCampaigns().catch(() => []),
+    ]);
+
+    const queue = messages.queueSnapshot();
+    const locks = lockSummary(state.config.messageHTML, state.config.messageSubject);
+    const quota = state.apiQuota;
+    const sweep = state.lastSweep;
+
+    const campaignLines = campaigns.slice(-5).map((campaign) => {
+      const clicks = campaign.links.reduce((total, link) => total + link.readCount, 0);
+      return `**${campaign.name}** — ${campaign.sentCount} sent · ${campaign.messagePixel.readCount} opens · ${clicks} clicks`;
+    }).join('\n') || 'No campaigns yet';
+
+    return new EmbedBuilder()
+        .setColor(ORANGE)
+        .setTitle('Lazarus analytics')
+        .addFields(
+            {name: 'Relay', value: state.isApplicationOn ? 'ON' : 'OFF', inline: true},
+            {name: 'Queue', value: String(queue.length), inline: true},
+            {name: 'Sent 24h', value: String(messaged), inline: true},
+            {name: 'API quota', value: quota.max > 0 ? `${quota.used} / ${quota.max}` : 'Unknown', inline: true},
+            {name: 'Locks', value: String(locks.count), inline: true},
+            {name: 'Telemetry', value: this.telemetryText(), inline: true},
+            {name: 'Last sweep', value: sweep.at ?
+              `<t:${Math.floor(sweep.at / 1000)}:R> · ${sweep.found} found · ${sweep.queued} queued` :
+              'No sweep yet'},
+            {name: 'Campaigns', value: truncate(campaignLines)},
+        )
+        .setFooter({text: 'Lazarus · Cerberus Network'})
+        .setTimestamp();
+  }
+
+  private settingsEmbed(): EmbedBuilder {
+    const locks = lockSummary(state.config.messageHTML, state.config.messageSubject);
+
+    return new EmbedBuilder()
+        .setColor(locks.count > 0 ? ORANGE : GOOD)
+        .setTitle('Lazarus settings')
+        .addFields(
+            {name: 'Relay', value: state.isApplicationOn ? 'ON' : 'OFF', inline: true},
+            {name: 'Template', value: locks.count > 0 ? `${locks.count} lock(s) remaining` : 'Unlocked', inline: true},
+            {name: 'Telemetry', value: this.telemetryText(), inline: true},
+            {name: 'API key', value: maskKey(state.config.apiKey), inline: true},
+            {name: 'Alliance', value: `${state.config.allianceName}${state.config.allianceId ? ` (${state.config.allianceId})` : ''}`, inline: true},
+            {name: 'Public URL', value: state.config.publicBaseUrl || 'not set', inline: true},
+            {name: 'Subject', value: truncate(`\`${state.config.messageSubject}\``, 1024)},
+            {name: 'Cadence', value: `Sweep ${duration(state.config.updatePeriodMilliseconds)} · queue ${duration(state.config.queueTime)}`},
+        )
+        .setFooter({text: 'Admin panel · Lazarus'})
+        .setTimestamp();
+  }
+
+  private settingsRow(): ActionRowBuilder<ButtonBuilder> {
+    return new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+            .setCustomId('lz:relay')
+            .setLabel(state.isApplicationOn ? 'Turn relay off' : 'Turn relay on')
+            .setStyle(state.isApplicationOn ? ButtonStyle.Danger : ButtonStyle.Success),
+        new ButtonBuilder()
+            .setCustomId('lz:analytics')
+            .setLabel(state.config.analyticsEnabled ? 'Turn telemetry off' : 'Turn telemetry on')
+            .setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder()
+            .setCustomId('lz:editor')
+            .setLabel('Edit message')
+            .setStyle(ButtonStyle.Primary),
+        new ButtonBuilder()
+            .setCustomId('lz:refresh')
+            .setLabel('Refresh')
+            .setStyle(ButtonStyle.Secondary),
+    );
+  }
+
+  private queueEmbed(): EmbedBuilder {
+    const queue = messages.queueSnapshot();
+
+    if (queue.length === 0) {
+      return new EmbedBuilder()
+          .setColor(GRAY)
+          .setTitle('Send queue')
+          .setDescription('Empty.')
+          .setTimestamp();
+    }
+
+    const lines = queue
+        .slice(0, 10)
+        .map((entry, index) =>
+          `${index + 1}. **${entry.nation}** (#${entry.nation_id}) — ${entry.leader} — due <t:${Math.floor(entry.dueAt / 1000)}:R>`)
+        .join('\n');
+
+    return new EmbedBuilder()
+        .setColor(ORANGE)
+        .setTitle(`Send queue — ${queue.length}`)
+        .setDescription(lines + (queue.length > 10 ? `\n+${queue.length - 10} more` : ''))
+        .setTimestamp();
+  }
+
+  // -------------------------------------------------------------- interactions
+
+  private async onInteraction(interaction: Interaction): Promise<void> {
+    try {
+      if (interaction.isChatInputCommand()) {
+        await this.handleCommand(interaction);
+      } else if (interaction.isButton() && interaction.customId.startsWith('lz:')) {
+        await this.handleButton(interaction);
+      } else if (interaction.isModalSubmit() && interaction.customId === 'lz:editor-submit') {
+        await this.handleEditorSubmit(interaction);
+      }
+    } catch (error) {
+      console.error('[discord] interaction failed:', error);
+
+      if (interaction.isRepliable() && !interaction.replied && !interaction.deferred) {
+        await interaction.reply({
+          content: 'Lazarus hit an error handling that.',
+          flags: MessageFlags.Ephemeral,
+        }).catch(() => undefined);
+      }
+    }
+  }
+
+  private isAdmin(interaction: Interaction): boolean {
+    if (!interaction.inCachedGuild()) return false;
+
+    const member = interaction.member as GuildMember | null;
+    if (!member) return false;
+
+    if (this.settings?.adminUserIds.includes(interaction.user.id)) return true;
+
+    if (this.settings?.adminRoleIds.length) {
+      return this.settings.adminRoleIds.some((roleId) => member.roles.cache.has(roleId));
+    }
+
+    return interaction.guild?.ownerId === interaction.user.id;
+  }
+
+  private async requireAdmin(interaction: Interaction): Promise<boolean> {
+    if (this.isAdmin(interaction)) return true;
+
+    if (interaction.isRepliable()) {
+      await interaction.reply({
+        content: 'Admin only. Set DISCORD_ADMIN_ROLE_IDS or DISCORD_ADMIN_USER_IDS, or ask the guild owner.',
+        flags: MessageFlags.Ephemeral,
+      });
+    }
+
+    return false;
+  }
+
+  private async handleCommand(interaction: ChatInputCommandInteraction): Promise<void> {
+    const command = interaction.commandName;
+
+    if (command === 'help') {
+      await interaction.reply({embeds: [this.helpEmbed()], flags: MessageFlags.Ephemeral});
+      return;
+    }
+
+    if (command === 'status') {
+      await interaction.reply({embeds: [await this.statusEmbed()], flags: MessageFlags.Ephemeral});
+      return;
+    }
+
+    if (!(await this.requireAdmin(interaction))) return;
+
+    switch (command) {
+      case 'analytics': {
+        await interaction.deferReply({flags: MessageFlags.Ephemeral});
+        await interaction.editReply({embeds: [await this.analyticsEmbed()]});
+        break;
+      }
+
+      case 'queue': {
+        await interaction.reply({embeds: [this.queueEmbed()], flags: MessageFlags.Ephemeral});
+        break;
+      }
+
+      case 'sweep': {
+        await interaction.deferReply({flags: MessageFlags.Ephemeral});
+        const result = await nationSearch.findNewNations({force: true});
+        await interaction.editReply({
+          content: result.ok ?
+            `Sweep complete: ${result.found} found, ${result.queued} queued, ${result.cooldown} in cooldown.` :
+            `Sweep refused: ${result.error}`,
+        });
+        break;
+      }
+
+      case 'relay': {
+        const on = interaction.options.getString('state', true) === 'on';
+        state.setApplicationOn(on);
+        await interaction.reply({
+          content: `Relay is now **${on ? 'ON' : 'OFF'}**.`,
+          flags: MessageFlags.Ephemeral,
+        });
+        break;
+      }
+
+      case 'clearqueue': {
+        const cleared = messages.clearQueue();
+        await interaction.reply({
+          content: `Queue cleared (${cleared} dropped).`,
+          flags: MessageFlags.Ephemeral,
+        });
+        break;
+      }
+
+      case 'settings': {
+        await interaction.reply({
+          embeds: [this.settingsEmbed()],
+          components: [this.settingsRow()],
+          flags: MessageFlags.Ephemeral,
+        });
+        break;
+      }
+
+      case 'editor': {
+        await interaction.showModal(this.editorModal());
+        break;
+      }
+
+      case 'test': {
+        const nationId = interaction.options.getInteger('nation_id', true);
+        const confirmed = interaction.options.getBoolean('confirm', true);
+
+        if (!confirmed) {
+          await interaction.reply({
+            content: `This sends a **real** message to #${nationId} and starts its 60-hour cooldown. ` +
+              'Re-run with `confirm:true` if that is what you want.',
+            flags: MessageFlags.Ephemeral,
+          });
+          return;
+        }
+
+        await interaction.deferReply({flags: MessageFlags.Ephemeral});
+
+        const result = await messages.sendTest({
+          nation_id: nationId,
+          nation: interaction.options.getString('nation_name') ?? `Nation ${nationId}`,
+          leader: interaction.options.getString('leader_name') ?? 'Operative',
+        });
+
+        await interaction.editReply({
+          content: result.ok ?
+            `Test delivered to #${nationId}. The cooldown is now recorded.` :
+            `Test failed: ${result.error}`,
+        });
+        break;
+      }
+
+      default:
+        await interaction.reply({content: 'Unknown command.', flags: MessageFlags.Ephemeral});
+    }
+  }
+
+  private async handleButton(interaction: ButtonInteraction): Promise<void> {
+    if (!(await this.requireAdmin(interaction))) return;
+
+    switch (interaction.customId) {
+      case 'lz:relay': {
+        state.setApplicationOn(!state.isApplicationOn);
+        break;
+      }
+
+      case 'lz:analytics': {
+        state.writeConfig({
+          ...state.config,
+          analyticsEnabled: !state.config.analyticsEnabled,
+        });
+        break;
+      }
+
+      case 'lz:editor': {
+        await interaction.showModal(this.editorModal());
+        return;
+      }
+
+      case 'lz:refresh':
+      default:
+        break;
+    }
+
+    await interaction.update({
+      embeds: [this.settingsEmbed()],
+      components: [this.settingsRow()],
+    });
+  }
+
+  private editorModal(): ModalBuilder {
+    const html = state.config.messageHTML;
+    const part1 = html.slice(0, 4000);
+    const part2 = html.slice(4000, 8000);
+
+    const subjectInput = new TextInputBuilder()
+        .setCustomId('subject')
+        .setLabel('Subject')
+        .setStyle(TextInputStyle.Short)
+        .setMaxLength(300)
+        .setRequired(true)
+        .setValue(state.config.messageSubject.slice(0, 300));
+
+    const part1Input = new TextInputBuilder()
+        .setCustomId('html1')
+        .setLabel('Message HTML — part 1')
+        .setStyle(TextInputStyle.Paragraph)
+        .setMaxLength(4000)
+        .setRequired(true)
+        .setValue(part1);
+
+    const part2Input = new TextInputBuilder()
+        .setCustomId('html2')
+        .setLabel('Message HTML — part 2 (optional)')
+        .setStyle(TextInputStyle.Paragraph)
+        .setMaxLength(4000)
+        .setRequired(false);
+
+    if (part2) part2Input.setValue(part2);
+
+    return new ModalBuilder()
+        .setCustomId('lz:editor-submit')
+        .setTitle('Lazarus message editor')
+        .addComponents(
+            new ActionRowBuilder<TextInputBuilder>().addComponents(subjectInput),
+            new ActionRowBuilder<TextInputBuilder>().addComponents(part1Input),
+            new ActionRowBuilder<TextInputBuilder>().addComponents(part2Input),
+        );
+  }
+
+  private async handleEditorSubmit(interaction: ModalSubmitInteraction): Promise<void> {
+    if (!(await this.requireAdmin(interaction))) return;
+
+    const subject = interaction.fields.getTextInputValue('subject');
+    const html1 = interaction.fields.getTextInputValue('html1');
+    const html2 = interaction.fields.getTextInputValue('html2');
+    const html = `${html1}${html2}`;
+
+    if (!subject.trim() || !html.trim()) {
+      await interaction.reply({
+        content: 'Subject and HTML cannot be empty.',
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
+    state.writeConfig({...state.config, messageSubject: subject, messageHTML: html});
+    const locks = lockSummary(html, subject);
+
+    await interaction.reply({
+      content: locks.count > 0 ?
+        `Saved. ${locks.count} lock(s) remain, so sending stays disabled.` :
+        'Saved. The template is unlocked.',
+      flags: MessageFlags.Ephemeral,
+    });
+  }
+
+  private helpEmbed(): EmbedBuilder {
+    return new EmbedBuilder()
+        .setColor(ORANGE)
+        .setTitle('Lazarus commands')
+        .setDescription([
+          '**Relay**',
+          '`/status` — relay, queue, locks, 24h totals',
+          '`/analytics` — sends, opens, clicks, campaigns, quota',
+          '`/queue` — current send queue',
+          '`/sweep` — run a sweep now',
+          '`/relay state:<on|off>` — switch the relay',
+          '`/clearqueue` — drop queued nations',
+          '',
+          '**Template**',
+          '`/settings` — admin panel with buttons',
+          '`/editor` — edit subject + HTML in a modal',
+          '`/test nation_id:<id> confirm:true` — real test send',
+          '',
+          '`/help` — this list',
+          '',
+          `Notifications: **${this.settings?.notify ?? 'off'}** · ` +
+          `batch window ${this.settings ? duration(this.settings.batchWindowMs) : '—'}`,
+        ].join('\n'))
+        .setFooter({text: 'Admin only except /status and /help · Lazarus'})
+        .setTimestamp();
+  }
+}
+
+export const discordBot = new LazarusDiscordBot();
+export default discordBot;

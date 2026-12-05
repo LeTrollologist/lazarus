@@ -2,6 +2,13 @@ services:
   lazarus:
     build: .
     container_name: lazarus
+    environment:
+      DISCORD_TOKEN: "${DISCORD_TOKEN:-}"
+      DISCORD_CHANNEL_ID: "${DISCORD_CHANNEL_ID:-}"
+      DISCORD_GUILD_ID: "${DISCORD_GUILD_ID:-}"
+      DISCORD_ADMIN_ROLE_IDS: "${DISCORD_ADMIN_ROLE_IDS:-}"
+      DISCORD_ADMIN_USER_IDS: "${DISCORD_ADMIN_USER_IDS:-}"
+      DISCORD_NOTIFY: "${DISCORD_NOTIFY:-batch}"
     ports:
       - "8055:8055"
     volumes:

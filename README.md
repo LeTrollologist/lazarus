@@ -36,6 +36,8 @@ the **Cerberus** alliance from *Mass Effect 2*.
   inside the window, even across restarts. The cooldown is reserved *before*
   the request and released only on a definitive P&W rejection, so a timeout or
   a crash cannot produce a duplicate. Test sends obey it too.
+- **Optional Discord bot.** Single or batched transmission posts, periodic
+  analytics, slash commands, an admin settings panel, and a modal editor.
 - **Ships locked.** The default template carries four `<lock>` blocks with
   instructions, disclaimers, and review steps. Lazarus refuses to sweep or send
   while any remain. The composer lists them as a checklist, and the preview
@@ -99,6 +101,73 @@ editor works too, but you must save before sending is re-enabled.
 `REPLACE_WITH_INVITE` (or `REPLACE_ME`) is also refused until replaced, so
 removing the locks alone cannot send a template with a dead invite. The message
 itself ends with a permanent fan-project disclaimer.
+
+## Discord bot (optional)
+
+The bot runs inside the Lazarus process and uses only the **Guilds** intent — no
+message content, no member list. Without `DISCORD_TOKEN` it stays off and the
+relay behaves exactly as before.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `DISCORD_TOKEN` | — | Bot token; presence enables the bot |
+| `DISCORD_CHANNEL_ID` | — | Notifications and scheduled analytics channel |
+| `DISCORD_GUILD_ID` | — | Register slash commands instantly in this guild |
+| `DISCORD_ADMIN_ROLE_IDS` | — | Comma-separated role ids allowed to manage |
+| `DISCORD_ADMIN_USER_IDS` | — | Comma-separated user ids allowed to manage |
+| `DISCORD_NOTIFY` | `batch` | `all`, `batch`, or `off` |
+| `DISCORD_BATCH_WINDOW_MS` | `15000` | Quiet window before a batch is posted |
+| `DISCORD_ANALYTICS_INTERVAL_MS` | `21600000` | Scheduled report interval; `0` disables |
+
+### Notifications
+
+- `all` — one embed per transmission.
+- `batch` — a burst becomes one summary once the queue goes quiet; a lone send
+  still posts a single embed. Counts, nation names, and failure reasons are
+  included.
+- `off` — no transmission posts. Scheduled analytics still run if a channel is
+  configured.
+
+Internal guard failures (cooldown, locked template, in-flight) are not posted;
+P&W rejections and successes are.
+
+### Commands
+
+| Command | Admin | Purpose |
+| --- | --- | --- |
+| `/status` | no | Relay, queue, locks, 24-hour totals |
+| `/analytics` | yes | Sends, opens, clicks, campaigns, API quota |
+| `/queue` | yes | Current send queue |
+| `/sweep` | yes | Run a sweep now |
+| `/relay state:<on\|off>` | yes | Switch the relay |
+| `/clearqueue` | yes | Drop queued nations |
+| `/settings` | yes | Settings panel with relay, telemetry, editor, refresh buttons |
+| `/editor` | yes | Edit subject and message HTML in a modal |
+| `/test nation_id:<id> confirm:true` | yes | Real test send, starts the cooldown |
+| `/help` | no | Command list and notification mode |
+
+Admins are resolved from `DISCORD_ADMIN_USER_IDS`, then
+`DISCORD_ADMIN_ROLE_IDS`; if neither is set, only the guild owner can manage.
+Admin replies are ephemeral.
+
+The editor modal splits the HTML into two 4,000-character parts. Saving goes
+through the same config path as the dashboard, so locks and the invite
+placeholder still block sending.
+
+### Setup
+
+1. Create an application at <https://discord.com/developers/applications>, add a
+   bot, and copy its token.
+2. Invite it with `bot` and `applications.commands` scopes. No privileged
+   intents are required.
+3. Set the environment variables and start Lazarus.
+4. Run `/settings` in the server.
+
+Docker users can pass the same variables to `docker-compose.yml` or
+`docker-compose.privacy.yml`; both files forward them.
+
+Keep the notification channel private: posts include nation and leader names,
+and the settings panel shows a masked API key.
 
 ## Quick start
 
@@ -295,8 +364,9 @@ repair and the rebrand:
 - **The API key is never returned** — the dashboard only receives a mask.
 - **Dependencies and toolchain are current**: Express 4.21, TypeScript 5.7,
   Node 20 target, `pkg`/Node 12 packaging removed, Docker added.
-- **Tests and lint**: 69 tests across the relay, config, database, HTML
-  compaction, locks, privacy, and HTTP surface; ESLint configured for TypeScript.
+- **Tests and lint**: 77 tests across the relay, config, database, HTML
+  compaction, locks, privacy, Discord formatting/batching, and HTTP surface;
+  ESLint configured for TypeScript.
 
 ## Development
 

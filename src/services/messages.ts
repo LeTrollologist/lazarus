@@ -8,6 +8,7 @@ import {hasPlaceholders, lockSummary} from '../utilities/locks';
 import analytics from './analytics';
 import database from './database';
 import state from './state';
+import events from './events';
 import dLog from '../utilities/debugLog';
 
 const SEND_URL = 'https://politicsandwar.com/api/send-message/';
@@ -302,6 +303,8 @@ function record(message: Message): SendResult {
   if (service.sentMessages.length > MAX_SENT_MESSAGES) {
     service.sentMessages.splice(0, service.sentMessages.length - MAX_SENT_MESSAGES);
   }
+
+  events.emit('transmission', message);
 
   return {ok: message.successful, message, error: message.error};
 }

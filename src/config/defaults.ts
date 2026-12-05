@@ -103,7 +103,7 @@ export const SUBJECT_LIMIT = 50;
 /** Milliseconds a nation is ignored after being messaged (P&W rule: 60 hours). */
 export const MESSAGE_COOLDOWN_MS = 60 * 60 * 60 * 1000;
 
-export const CONFIG_VERSION = 'v2.3';
+export const CONFIG_VERSION = 'v2.4';
 
 export function createDefaultConfig(): Config {
   return {

@@ -15,6 +15,12 @@ services:
     environment:
       PUBLIC_BASE_URL: "https://${RELAY_DOMAIN:?set RELAY_DOMAIN}"
       BEHIND_PROXY: "true"
+      DISCORD_TOKEN: "${DISCORD_TOKEN:-}"
+      DISCORD_CHANNEL_ID: "${DISCORD_CHANNEL_ID:-}"
+      DISCORD_GUILD_ID: "${DISCORD_GUILD_ID:-}"
+      DISCORD_ADMIN_ROLE_IDS: "${DISCORD_ADMIN_ROLE_IDS:-}"
+      DISCORD_ADMIN_USER_IDS: "${DISCORD_ADMIN_USER_IDS:-}"
+      DISCORD_NOTIFY: "${DISCORD_NOTIFY:-batch}"
     volumes:
       - ./data:/data
     ports:
