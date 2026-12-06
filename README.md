@@ -38,6 +38,13 @@ the **Cerberus** alliance from *Mass Effect 2*.
   a crash cannot produce a duplicate. Test sends obey it too.
 - **Optional Discord bot.** Single or batched transmission posts, periodic
   analytics, slash commands, an admin settings panel, and a modal editor.
+- **Multi-template rotation (optional).** Three slots — RM1, RM2, RM3 — rotate
+  per nation, evenly or weighted. Each nation still gets exactly one message.
+  All three must be unlocked before anything sends, and the queue survives a
+  restart with its assignments intact.
+- **Tracks opens and clicks locally** — your own pixel and redirect, no third
+  party. Campaigns roll up sends, opens, clicks, rates, and per-template
+  activity.
 - **Ships locked.** The default template carries four `<lock>` blocks with
   instructions, disclaimers, and review steps. Lazarus refuses to sweep or send
   while any remain. The composer lists them as a checklist, and the preview
@@ -48,9 +55,34 @@ the **Cerberus** alliance from *Mass Effect 2*.
   Source newlines are collapsed before sending, because P&W renders each one as
   a line break (and turns indentation into double spacing).
 - **Tracks opens and clicks locally** — your own pixel and redirect, no third
-  party. Campaigns roll up sends, opens, clicks, and rates.
+  party. Campaigns roll up sends, opens, clicks, rates, and per-template
+  activity.
 - **Stays out of the way**: one Node process, one dashboard, one data directory
-  (`config.json`, `state.json`, NeDB files).
+  (`config.json`, `state.json`, `queue.json`, NeDB files).
+
+## Multi-template sending
+
+Off by default. Turn it on under **Settings → Templates**, then the composer
+shows a `Single / Multi` switch above the preview and tabs for **RM1**, **RM2**,
+and **RM3**. Each slot has its own subject, HTML, lock checklist, and preview.
+
+- **One nation, one message.** Rotation only chooses which body is used. The
+  60-hour ledger still guarantees a nation is never messaged twice.
+- **Even rotation** cycles `RM1 → RM2 → RM3 → RM1` using a cursor persisted in
+  `state.json`, so the distribution survives restarts instead of resetting.
+- **Weighted rotation** picks by each slot's weight (1–100), set beside the tabs.
+- **All three must be ready.** A `<lock>` block, empty body, or
+  `REPLACE_WITH_INVITE` in any slot blocks sweeps and sends; nothing is quietly
+  skipped or double-served.
+- **Assignments are durable.** The queue is written to `queue.json`, including
+  the chosen slot per nation. A restart resumes the same queue and templates.
+- **Per-template analytics.** Each slot gets its own tracking pixel and its own
+  link records, so opens and clicks are attributable once telemetry is active.
+  The Telemetry view has a **By template** table, and Discord notifications show
+  which slot was used.
+
+The first time multi-template is enabled, all three slots are seeded from the
+current single template. Edit and unlock each one before turning the relay on.
 
 ## Screens
 
@@ -145,9 +177,10 @@ P&W rejections and successes are.
 | `/relay state:<on\|off>` | yes | Switch the relay |
 | `/clearqueue` | yes | Drop queued nations |
 | `/pings state:<on\|off>` | no | Add or remove the ping role on yourself |
-| `/settings` | yes | Settings panel with relay, telemetry, pings, editor, refresh buttons |
-| `/editor` | yes | Edit subject and message HTML in a modal |
-| `/test nation_id:<id> confirm:true` | yes | Real test send, starts the cooldown |
+| `/settings` | yes | Relay, telemetry, pings, multi-template, mode, RM1–3 buttons |
+| `/templates` | yes | Show the three slots, weights, subjects, and readiness |
+| `/editor template:<rm1\|rm2\|rm3>` | yes | Edit a slot (or the single template) in a modal |
+| `/test nation_id:<id> confirm:true template:<rm1\|rm2\|rm3>` | yes | Real test send, starts the cooldown |
 | `/help` | no | Command list and notification mode |
 
 Admins are resolved from `DISCORD_ADMIN_USER_IDS`, then
@@ -156,7 +189,8 @@ Admin replies are ephemeral.
 
 The editor modal splits the HTML into two 4,000-character parts. Saving goes
 through the same config path as the dashboard, so locks and the invite
-placeholder still block sending.
+placeholder still block sending. `/settings` has a second row for multi-template
+on/off, even/weighted mode, and editing RM1–RM3 directly.
 
 ### Pings
 
@@ -277,14 +311,19 @@ Everything is saved to `config.json` in the working directory:
 | `allianceName` | `Cerberus` | Powers `\(alliance)` |
 | `allianceId` | — | Powers `\(alliance_url)` |
 | `publicBaseUrl` | — | Origin for tracking links; blank disables them |
-| `messageSubject` | Cerberus subject | Tokens supported |
-| `messageHTML` | Cerberus message | Tokens supported |
+| `messageSubject` | Cerberus subject | Single-template subject; tokens supported |
+| `messageHTML` | Cerberus message | Single-template body; tokens supported |
+| `multiTemplateEnabled` | `false` | Enables RM1–RM3 rotation |
+| `templateMode` | `even` | `even` or `weighted` |
+| `templates` | three locked slots | RM1–RM3: name, subject, HTML, weight (1–100) |
 | `analyticsEnabled` | `false` | Local open/click tracking |
 | `behindProxy` | `false` | Required for telemetry; declares a logging-free proxy |
 | `updatePeriodMilliseconds` | `180000` | Sweep cadence, clamped to 1–60 min |
 | `queueTime` | `300000` | Queue window, clamped to 1–60 min |
 
-The `state.json` file holds only the relay on/off switch.
+`state.json` holds the relay on/off switch and the even-rotation cursor.
+`queue.json` holds the durable send queue and each entry's template assignment.
+Older configs without `templates` are seeded from the single template on load.
 
 `PUBLIC_BASE_URL` and `BEHIND_PROXY` environment variables override the matching
 config fields at startup, which is how the privacy compose file configures the
@@ -390,9 +429,10 @@ repair and the rebrand:
 - **The API key is never returned** — the dashboard only receives a mask.
 - **Dependencies and toolchain are current**: Express 4.21, TypeScript 5.7,
   Node 20 target, `pkg`/Node 12 packaging removed, Docker added.
-- **Tests and lint**: 90 tests across the relay, config, database, HTML
-  compaction, locks, privacy, Discord formatting/batching/commands/pings, env
-  loading, and HTTP surface; ESLint configured for TypeScript.
+- **Tests and lint**: 96 tests across the relay, config, database, HTML
+  compaction, locks, templates, queue persistence, privacy, Discord
+  formatting/batching/commands/pings, env loading, and HTTP surface; ESLint
+  configured for TypeScript.
 
 ## Development
 

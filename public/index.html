@@ -183,6 +183,17 @@
             </section>
 
             <section class="panel preview-panel">
+              <div class="template-bar hidden" id="templateBar">
+                <div class="segmented" id="templateModeToggle" role="group" aria-label="Template mode">
+                  <button class="seg-btn is-active" type="button" data-template-mode="single">Single</button>
+                  <button class="seg-btn" type="button" data-template-mode="multi">Multi</button>
+                </div>
+                <div class="template-tabs" id="templateTabs"></div>
+                <label class="template-weight hidden" id="templateWeightWrap" for="templateWeight">
+                  Weight
+                  <input id="templateWeight" type="number" min="1" max="100" step="1" value="1">
+                </label>
+              </div>
               <header class="panel-head">
                 <h2>Preview</h2>
                 <span class="panel-meta" id="previewMeta">Sample recipient</span>
@@ -226,6 +237,14 @@
               <span class="panel-meta" id="trackingMeta">Local telemetry</span>
             </header>
             <div id="campaignTable"></div>
+          </section>
+
+          <section class="panel">
+            <header class="panel-head">
+              <h2>By template</h2>
+              <span class="panel-meta" id="templateStatsMeta">Latest campaign</span>
+            </header>
+            <div id="templateTable"></div>
           </section>
 
           <p class="footnote">
@@ -295,6 +314,28 @@
                 <label for="allianceId">Alliance ID <span class="optional">optional</span></label>
                 <input id="allianceId" type="text" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="e.g. 15788">
                 <p class="hint">Powers the <code>\(alliance_url)</code> token.</p>
+              </div>
+            </section>
+
+            <section class="panel">
+              <header class="panel-head">
+                <h2>Templates</h2>
+                <span class="panel-meta" id="multiState">Single</span>
+              </header>
+              <label class="switch-row" for="multiTemplateEnabled">
+                <input id="multiTemplateEnabled" type="checkbox">
+                <span>Enable multi-template sending</span>
+              </label>
+              <div class="field">
+                <label for="templateMode">Rotation</label>
+                <select id="templateMode">
+                  <option value="even">Even — RM1, RM2, RM3…</option>
+                  <option value="weighted">Weighted by per-template weight</option>
+                </select>
+                <p class="hint">
+                  Each nation gets exactly one template. All three must be unlocked before
+                  anything sends. Edit slots from the composer tabs; weights sit beside them.
+                </p>
               </div>
             </section>
 

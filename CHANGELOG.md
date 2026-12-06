@@ -3,6 +3,34 @@
 All notable changes to Lazarus. This project started as a rebuild of
 `bsnk-dev/bar3-server` 1.1.1 (MIT, 2022).
 
+## 2.6.0 — 2026-12-06
+
+### Added
+
+- **Multi-template sending**, gated by a setting and off by default.
+  - Three slots, RM1/RM2/RM3, each with its own subject, HTML, weight, lock
+    checklist, and preview.
+  - **Even** rotation with a persistent cursor, or **weighted** rotation by
+    per-slot weight.
+  - Each nation receives exactly one template; the 60-hour ledger is unchanged.
+  - **All three slots must be ready.** A lock, empty body, or invite placeholder
+    in any slot blocks sweeps and sends.
+  - Composer `Single / Multi` switch above the preview and MT tabs.
+- **Durable send queue.** `queue.json` stores queued nations, retry state, and
+  the assigned template; the queue now survives restarts.
+- **Per-template analytics.** Template pixels, template-scoped link records, and
+  per-slot sent counters; the Telemetry view gains a **By template** table.
+- **Discord template controls**: template names in notifications, `/templates`,
+  `/editor template:<rm1|rm2|rm3>`, `/test ... template:<...>`, and a settings
+  row for multi on/off, even/weighted mode, and editing RM1–RM3.
+
+### Changed
+
+- Config version is `v2.6`; older configs seed all three slots from the existing
+  single template.
+- Queue entries carry a template id and are persisted to `queue.json`.
+- `queue.json` is gitignored.
+
 ## 2.5.0 — 2026-12-05
 
 ### Added

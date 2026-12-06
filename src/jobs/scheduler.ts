@@ -2,12 +2,17 @@ import state from '../services/state';
 import nationSearch from '../services/nationSearch';
 import messages from '../services/messages';
 import {hasPlaceholders, countLocks} from '../utilities/locks';
+import {templatesReady} from '../utilities/templates';
 
 const FIRST_SWEEP_DELAY_MS = 10_000;
 const QUEUE_TICK_MS = 15_000;
 
 /** The template must be fully reviewed before any sweep or send runs. */
 function templateReady(): boolean {
+  if (state.config.multiTemplateEnabled) {
+    return templatesReady(state.config.templates);
+  }
+
   return countLocks(state.config.messageHTML, state.config.messageSubject) === 0 &&
     !hasPlaceholders(state.config.messageHTML);
 }

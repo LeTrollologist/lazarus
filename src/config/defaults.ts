@@ -1,4 +1,4 @@
-import {Config} from '../interfaces/types';
+import {Config, MessageTemplate} from '../interfaces/types';
 
 /**
  * The locked template a fresh install ships with.
@@ -97,13 +97,51 @@ export const DEFAULT_MESSAGE_HTML = String.raw`<lock data-lock="1 · Read before
 
 export const DEFAULT_SUBJECT = String.raw`The Normandy Calls \(nation)`;
 
+export function createDefaultTemplates(): MessageTemplate[] {
+  return Array.from({length: 3}, (_, index) => ({
+    id: `rm${index + 1}`,
+    name: `Recruitment ${index + 1}`,
+    subject: DEFAULT_SUBJECT,
+    html: DEFAULT_MESSAGE_HTML,
+    weight: 1,
+  }));
+}
+
+/**
+ * Always returns exactly three slots with stable ids. Missing fields fall back
+ * to the legacy single template so an older config upgrades without losing its
+ * message.
+ */
+export function normalizeTemplates(
+    raw: unknown,
+    fallbackSubject: string,
+    fallbackHtml: string,
+): MessageTemplate[] {
+  const list = Array.isArray(raw) ? raw : [];
+
+  return Array.from({length: 3}, (_, index) => {
+    const source = (list[index] ?? {}) as Partial<MessageTemplate>;
+    const weight = Number(source.weight);
+
+    return {
+      id: `rm${index + 1}`,
+      name: typeof source.name === 'string' && source.name.trim() ?
+        source.name.trim().slice(0, 40) :
+        `Recruitment ${index + 1}`,
+      subject: typeof source.subject === 'string' ? source.subject : fallbackSubject,
+      html: typeof source.html === 'string' ? source.html : fallbackHtml,
+      weight: Number.isFinite(weight) ? clamp(weight, 1, 100) : 1,
+    };
+  });
+}
+
 /** Politics & War rejects subjects longer than this after token expansion. */
 export const SUBJECT_LIMIT = 50;
 
 /** Milliseconds a nation is ignored after being messaged (P&W rule: 60 hours). */
 export const MESSAGE_COOLDOWN_MS = 60 * 60 * 60 * 1000;
 
-export const CONFIG_VERSION = 'v2.5';
+export const CONFIG_VERSION = 'v2.6';
 
 export function createDefaultConfig(): Config {
   return {
@@ -113,6 +151,9 @@ export function createDefaultConfig(): Config {
     publicBaseUrl: '',
     messageSubject: DEFAULT_SUBJECT,
     messageHTML: DEFAULT_MESSAGE_HTML,
+    templates: createDefaultTemplates(),
+    multiTemplateEnabled: false,
+    templateMode: 'even',
     analyticsEnabled: false,
     behindProxy: false,
     discordPingsEnabled: true,
@@ -142,6 +183,13 @@ export function mergeConfig(raw: unknown): Config {
   if (typeof input.publicBaseUrl === 'string') merged.publicBaseUrl = input.publicBaseUrl.trim();
   if (typeof input.messageSubject === 'string') merged.messageSubject = input.messageSubject;
   if (typeof input.messageHTML === 'string') merged.messageHTML = input.messageHTML;
+  merged.templates = normalizeTemplates(input.templates, merged.messageSubject, merged.messageHTML);
+  if (typeof input.multiTemplateEnabled === 'boolean') {
+    merged.multiTemplateEnabled = input.multiTemplateEnabled;
+  }
+  if (input.templateMode === 'even' || input.templateMode === 'weighted') {
+    merged.templateMode = input.templateMode;
+  }
   if (typeof input.analyticsEnabled === 'boolean') merged.analyticsEnabled = input.analyticsEnabled;
   if (typeof input.behindProxy === 'boolean') merged.behindProxy = input.behindProxy;
   if (typeof input.discordPingsEnabled === 'boolean') {

@@ -7,8 +7,10 @@ test('returns defaults for an empty file', () => {
   const config = mergeConfig({});
 
   assert.equal(config.allianceName, 'Cerberus');
-  assert.equal(config.configVersion, 'v2.5');
+  assert.equal(config.configVersion, 'v2.6');
   assert.equal(config.discordPingsEnabled, true);
+  assert.equal(config.templates.length, 3);
+  assert.equal(config.multiTemplateEnabled, false);
   assert.ok(config.messageHTML.includes('Cerberus'));
 });
 

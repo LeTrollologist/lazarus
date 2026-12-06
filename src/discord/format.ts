@@ -8,6 +8,14 @@ export interface TransmissionNotice {
   nationId: number;
   error?: string;
   time: number;
+  templateId?: string;
+  templateName?: string;
+}
+
+export interface TemplateCount {
+  id: string;
+  name: string;
+  count: number;
 }
 
 export interface NationRef {
@@ -23,6 +31,7 @@ export interface BatchSummary {
   names: string[];
   nations: NationRef[];
   failures: Array<{nation: string; nationId: number; error: string}>;
+  templates: TemplateCount[];
 }
 
 /** Internal guard failures are not worth a Discord post. */
@@ -54,6 +63,8 @@ export function toNotice(message: Message): TransmissionNotice {
     nationId: Number(target.nation_id ?? 0),
     error: message.error,
     time: message.sentTimeMilliseconds || Date.now(),
+    templateId: message.templateId,
+    templateName: message.templateName,
   };
 }
 
@@ -81,6 +92,20 @@ export function summarize(notices: TransmissionNotice[]): BatchSummary {
   }
 
   const nations = [...byId.values()];
+  const templateCounts = new Map<string, TemplateCount>();
+
+  for (const notice of notices) {
+    if (!notice.templateId) continue;
+
+    const entry = templateCounts.get(notice.templateId) ?? {
+      id: notice.templateId,
+      name: notice.templateName ?? notice.templateId,
+      count: 0,
+    };
+
+    entry.count += 1;
+    templateCounts.set(notice.templateId, entry);
+  }
 
   return {
     total: notices.length,
@@ -90,6 +115,7 @@ export function summarize(notices: TransmissionNotice[]): BatchSummary {
     names: [...new Set(nations.map((nation) => nation.name))],
     nations,
     failures,
+    templates: [...templateCounts.values()],
   };
 }
 

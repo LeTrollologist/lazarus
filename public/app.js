@@ -36,6 +36,9 @@
     offline: false,
     knownLocks: [],
     knownLocksInitialized: false,
+    templates: [],
+    editorMode: 'single',
+    activeTemplate: 0,
   };
 
   /* ── helpers ─────────────────────────────────────────────────────────── */
@@ -114,6 +117,95 @@
 
   function emptyState(title, sub) {
     return `<div class="empty">${esc(title)}<span>${esc(sub)}</span></div>`;
+  }
+
+  /* ── templates ───────────────────────────────────────────────────────── */
+
+  const activeTemplate = () => state.templates[state.activeTemplate] || null;
+
+  const templateReady = (templateId) =>
+    (state.app?.templates || []).find((template) => template.id === templateId)?.ready ?? true;
+
+  function syncTemplateFromForm() {
+    if (!state.config?.multiTemplateEnabled || state.editorMode !== 'multi') return;
+
+    const template = activeTemplate();
+    if (!template) return;
+
+    template.subject = $('#subject').value;
+    template.html = $('#messageHtml').value;
+
+    const weight = Number.parseInt($('#templateWeight').value, 10);
+    template.weight = Number.isFinite(weight) ? Math.min(100, Math.max(1, weight)) : 1;
+  }
+
+  function renderTemplateBar() {
+    const enabled = Boolean(state.config?.multiTemplateEnabled);
+    const bar = $('#templateBar');
+    if (!bar) return;
+
+    bar.classList.toggle('hidden', !enabled);
+    if (!enabled) return;
+
+    $$('.seg-btn', bar).forEach((button) => {
+      button.classList.toggle('is-active', button.dataset.templateMode === state.editorMode);
+    });
+
+    const tabs = $('#templateTabs');
+    tabs.innerHTML = state.templates.map((template, index) => `
+      <button class="template-tab${index === state.activeTemplate ? ' is-active' : ''}"
+              type="button" data-template-index="${index}"
+              title="${esc(template.name)}">
+        <span class="template-dot ${templateReady(template.id) ? 'is-ready' : 'is-blocked'}"></span>
+        ${esc(template.id.toUpperCase())}
+      </button>`).join('');
+    tabs.classList.toggle('hidden', state.editorMode !== 'multi');
+
+    $('#templateWeightWrap').classList.toggle('hidden', state.editorMode !== 'multi');
+    const template = activeTemplate();
+    if (template) $('#templateWeight').value = template.weight;
+  }
+
+  function loadTemplate(index) {
+    syncTemplateFromForm();
+
+    if (!state.templates.length) return;
+    state.activeTemplate = Math.max(0, Math.min(index, state.templates.length - 1));
+
+    const template = activeTemplate();
+    if (!template) return;
+
+    $('#subject').value = template.subject || '';
+    $('#messageHtml').value = template.html || '';
+    $('#templateWeight').value = template.weight || 1;
+    state.knownLocks = lockLabels(`${template.html}\n${template.subject}`);
+    state.knownLocksInitialized = true;
+
+    updateSubjectCount();
+    updateLockState();
+    renderPreview();
+    renderTemplateBar();
+  }
+
+  function setEditorMode(mode) {
+    if (!state.config?.multiTemplateEnabled) return;
+    if (mode !== 'single' && mode !== 'multi') return;
+
+    syncTemplateFromForm();
+    state.editorMode = mode;
+
+    if (mode === 'multi' && state.templates.length) {
+      loadTemplate(state.activeTemplate);
+      return;
+    }
+
+    $('#subject').value = state.config.messageSubject || '';
+    $('#messageHtml').value = state.config.messageHTML || '';
+    state.knownLocks = lockLabels(`${state.config.messageHTML}\n${state.config.messageSubject}`);
+    updateSubjectCount();
+    updateLockState();
+    renderPreview();
+    renderTemplateBar();
   }
 
   /* ── boot ────────────────────────────────────────────────────────────── */
@@ -200,6 +292,7 @@
       renderSentLog();
       renderTracking();
       updateLockState();
+      renderTemplateBar();
     } catch (error) {
       if (!state.offline) {
         toast('Relay link lost. Is the server still running?', 'error');
@@ -218,11 +311,15 @@
 
     $('#version').textContent = `v${app.serverVersion}`;
 
-    const locked = (app.locks?.count ?? 0) > 0 || app.placeholders;
+    const multi = Boolean(state.config?.multiTemplateEnabled);
+    const templateBlocked = multi &&
+      (app.templates || []).some((template) => !template.ready);
+    const locked = templateBlocked ||
+      (!multi && ((app.locks?.count ?? 0) > 0 || app.placeholders));
 
     $('#relayStatus').dataset.state = locked ? 'locked' : (app.applicationOn ? 'on' : 'off');
     $('#relayStatusText').textContent = locked ?
-      'Template locked' :
+      (multi ? 'Templates locked' : 'Template locked') :
       (app.applicationOn ? 'Relay online' : 'Relay offline');
 
     const toggle = $('#relayToggle');
@@ -231,9 +328,11 @@
     $('#relayValue').style.color = app.applicationOn ? 'var(--orange)' : 'var(--white)';
 
     if (locked) {
-      $('#relaySub').textContent = (app.locks?.count ?? 0) > 0 ?
-        `Template locked (${app.locks.count}). Remove the <lock> blocks in Composer.` :
-        'Template still contains REPLACE_WITH_INVITE.';
+      $('#relaySub').textContent = multi ?
+        'One or more templates are not ready. Open Composer and clear every slot.' :
+        ((app.locks?.count ?? 0) > 0 ?
+          `Template locked (${app.locks.count}). Remove the <lock> blocks in Composer.` :
+          'Template still contains REPLACE_WITH_INVITE.');
     } else if (app.applicationOn) {
       $('#relaySub').textContent = app.lastSweep.at ?
         `Watching the feed. Last sweep ${fmtTime(app.lastSweep.at)}.` :
@@ -278,10 +377,11 @@
           <td class="strong">${esc(entry.nation)}</td>
           <td class="mono dim">#${esc(entry.nation_id)}</td>
           <td>${esc(entry.leader)}</td>
+          <td>${esc(entry.templateName || '—')}</td>
           <td class="num mono">${fmtNumber(entry.score)}</td>
           <td class="num mono">${fmtDue(entry.dueAt)}</td>
         </tr>`).join('') :
-      `<tr><td colspan="5">${emptyState(
+      `<tr><td colspan="6">${emptyState(
           'No nations in the queue',
           'Run a sweep, or switch the relay on and let the loop find new nations.',
       )}</td></tr>`;
@@ -289,7 +389,7 @@
     $('#queueTable').innerHTML = `
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Nation</th><th>ID</th><th>Leader</th><th class="num">Score</th><th class="num">Sends in</th></tr></thead>
+          <thead><tr><th>Nation</th><th>ID</th><th>Leader</th><th>Template</th><th class="num">Score</th><th class="num">Sends in</th></tr></thead>
           <tbody>${queueBody}</tbody>
         </table>
       </div>`;
@@ -349,16 +449,17 @@
             <td class="strong">${esc(nation.nation || '—')}</td>
             <td class="mono dim">#${esc(nation.nation_id ?? '—')}</td>
             <td>${esc(nation.leader || '—')}</td>
+            <td>${esc(message.templateName || '—')}</td>
             <td>${statusChip(message)}</td>
             <td class="dim" title="${esc(message.error || '')}">${esc(truncate(message.error || '—', 72))}</td>
           </tr>`;
       }).join('') :
-      `<tr><td colspan="6">${emptyState('No transmissions this session', 'Send a test from the composer or let the queue drain.')}</td></tr>`;
+      `<tr><td colspan="7">${emptyState('No transmissions this session', 'Send a test from the composer or let the queue drain.')}</td></tr>`;
 
     $('#sentTable').innerHTML = `
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Time</th><th>Nation</th><th>ID</th><th>Leader</th><th>Status</th><th>Detail</th></tr></thead>
+          <thead><tr><th>Time</th><th>Nation</th><th>ID</th><th>Leader</th><th>Template</th><th>Status</th><th>Detail</th></tr></thead>
           <tbody>${body}</tbody>
         </table>
       </div>`;
@@ -442,6 +543,23 @@
 
     $('#saveComposerBtn').addEventListener('click', () => saveConfig($('#saveState')));
     $('#testSendBtn').addEventListener('click', sendTest);
+
+    $('#templateModeToggle').addEventListener('click', (event) => {
+      const button = event.target.closest('[data-template-mode]');
+      if (button) setEditorMode(button.dataset.templateMode);
+    });
+
+    $('#templateTabs').addEventListener('click', (event) => {
+      const button = event.target.closest('[data-template-index]');
+      if (button) loadTemplate(Number(button.dataset.templateIndex));
+    });
+
+    $('#templateWeight').addEventListener('input', () => {
+      const template = activeTemplate();
+      if (!template) return;
+      const weight = Number.parseInt($('#templateWeight').value, 10);
+      template.weight = Number.isFinite(weight) ? Math.min(100, Math.max(1, weight)) : 1;
+    });
 
     $('#lockList').addEventListener('click', (event) => {
       const row = event.target.closest('.lock-item');
@@ -558,6 +676,8 @@
   }
 
   function updateLockState() {
+    const multi = Boolean(state.config?.multiTemplateEnabled);
+    const template = multi ? activeTemplate() : null;
     const html = $('#messageHtml').value;
     const subject = $('#subject').value;
     const current = lockLabels(`${html}\n${subject}`);
@@ -569,32 +689,43 @@
     const present = new Set(current);
     const total = state.knownLocks.length;
     const remaining = current.length;
-    const savedCount = state.app?.locks?.count ?? 0;
+    const savedCount = multi ? 0 : (state.app?.locks?.count ?? 0);
     const editorPlaceholder = /REPLACE_WITH_INVITE|REPLACE_ME/i.test(stripLocks(html));
-    const savedPlaceholder = Boolean(state.app?.placeholders);
+    const savedPlaceholder = multi ? false : Boolean(state.app?.placeholders);
+    const savedTemplate = multi ?
+      (state.app?.templates || []).find((entry) => entry.id === template?.id) :
+      null;
+    const savedBlocked = Boolean(savedTemplate && !savedTemplate.ready);
+    const anyBlocked = multi && (state.app?.templates || []).some((entry) => !entry.ready);
     const unsaved = remaining === 0 && savedCount > 0;
-    const ready = remaining === 0 && savedCount === 0 && total > 0;
+    const ready = remaining === 0 && savedCount === 0 && total > 0 && !savedBlocked;
 
     const banner = $('#lockBanner');
-    banner.classList.toggle('hidden', total === 0 && savedCount === 0);
+    banner.classList.toggle('hidden', total === 0 && savedCount === 0 && !savedBlocked);
     banner.classList.toggle('is-ready', ready);
-    banner.classList.toggle('is-unsaved', unsaved);
+    banner.classList.toggle('is-unsaved', unsaved || savedBlocked);
 
-    $('#lockBadge').textContent = remaining > 0 ? 'Locked' : (unsaved ? 'Unsaved' : 'Ready');
-    $('#lockCount').textContent = remaining > 0 ?
-      `${remaining} of ${total} locks remaining` :
-      (unsaved ? 'Locks cleared — save to apply' : 'All locks cleared');
-    $('#lockMeta').textContent = remaining > 0 ?
-      'sending disabled' :
-      (unsaved ? 'save required' : (editorPlaceholder ? 'placeholder present' : 'ready'));
+    $('#lockBadge').textContent = savedBlocked ?
+      'Blocked' :
+      (remaining > 0 ? 'Locked' : (unsaved ? 'Unsaved' : 'Ready'));
+    $('#lockCount').textContent = savedBlocked ?
+      `${template?.name || 'Template'} is not ready` :
+      (remaining > 0 ?
+        `${remaining} of ${total} locks remaining` :
+        (unsaved ? 'Locks cleared — save to apply' : 'All locks cleared'));
+    $('#lockMeta').textContent = savedBlocked ?
+      'sending blocked' :
+      (remaining > 0 ? 'sending disabled' : (unsaved ? 'save required' : (editorPlaceholder ? 'placeholder present' : 'ready')));
 
-    $('#lockFoot').textContent = remaining > 0 ?
-      'Clearing a lock removes its block and saves the transmission.' :
-      (unsaved ?
-        'Save the transmission to re-enable sending.' :
-        (editorPlaceholder ?
-          'Replace REPLACE_WITH_INVITE before sending.' :
-          'Sending is enabled.'));
+    $('#lockFoot').textContent = savedBlocked ?
+      `Fix: ${savedTemplate.issues.join(', ')}.` :
+      (remaining > 0 ?
+        'Clearing a lock removes its block and saves the transmission.' :
+        (unsaved ?
+          'Save the transmission to re-enable sending.' :
+          (editorPlaceholder ?
+            'Replace REPLACE_WITH_INVITE before sending.' :
+            (multi ? `Editing ${template?.name || 'template'}. All three slots must be ready.` : 'Sending is enabled.'))));
 
     $('#lockList').innerHTML = state.knownLocks.map((label) => {
       const done = !present.has(label);
@@ -606,7 +737,8 @@
     }).join('');
 
     const testButton = $('#testSendBtn');
-    const locked = remaining > 0 || savedCount > 0 || editorPlaceholder || savedPlaceholder;
+    const locked = remaining > 0 || savedCount > 0 || editorPlaceholder ||
+      savedPlaceholder || anyBlocked;
 
     testButton.disabled = locked;
     testButton.title = locked ? 'Clear all locks and save before sending.' : '';
@@ -663,6 +795,7 @@
           nationID: id,
           nationName: $('#testNationName').value || 'Test Nation',
           leaderName: $('#testLeaderName').value || 'Test Leader',
+          templateId: state.editorMode === 'multi' ? activeTemplate()?.id : undefined,
         },
       });
 
@@ -686,6 +819,19 @@
   function bindSettings() {
     $('#saveSettingsBtn').addEventListener('click', () => saveConfig($('#saveStateSettings')));
 
+    $('#multiTemplateEnabled').addEventListener('change', () => {
+      const enabled = $('#multiTemplateEnabled').checked;
+      $('#multiState').textContent = enabled ?
+        `Multi · ${$('#templateMode').value}` :
+        'Single';
+    });
+
+    $('#templateMode').addEventListener('change', () => {
+      if ($('#multiTemplateEnabled').checked) {
+        $('#multiState').textContent = `Multi · ${$('#templateMode').value}`;
+      }
+    });
+
     $('#copyTrackingBtn').addEventListener('click', async () => {
       const value = $('#trackingUrl').textContent || '';
       try {
@@ -706,15 +852,36 @@
     const config = state.config;
     if (!config) return;
 
-    if (!state.knownLocksInitialized) {
-      state.knownLocks = lockLabels(config.messageHTML);
-      state.knownLocksInitialized = true;
-    }
+    const previousTemplate = state.activeTemplate;
+
+    state.templates = (config.templates || []).map((template) => ({...template}));
+    state.activeTemplate = Math.min(previousTemplate, Math.max(0, state.templates.length - 1));
+    state.editorMode = config.multiTemplateEnabled ? 'multi' : 'single';
 
     $('#subject').value = config.messageSubject || '';
-    updateSubjectCount();
     $('#messageHtml').value = config.messageHTML || '';
+
+    $('#multiTemplateEnabled').checked = Boolean(config.multiTemplateEnabled);
+    $('#templateMode').value = config.templateMode || 'even';
+    $('#multiState').textContent = config.multiTemplateEnabled ?
+      `Multi · ${config.templateMode || 'even'}` :
+      'Single';
+
+    if (config.multiTemplateEnabled && state.templates.length) {
+      const template = activeTemplate();
+      $('#subject').value = template.subject || '';
+      $('#messageHtml').value = template.html || '';
+      $('#templateWeight').value = template.weight || 1;
+      state.knownLocks = lockLabels(`${template.subject}\n${template.html}`);
+    } else {
+      state.knownLocks = lockLabels(`${config.messageHTML}\n${config.messageSubject}`);
+    }
+
+    state.knownLocksInitialized = true;
+    updateSubjectCount();
     updateLockState();
+    renderTemplateBar();
+
     $('#allianceName').value = config.allianceName || '';
     $('#allianceId').value = config.allianceId || '';
     $('#publicBaseUrl').value = config.publicBaseUrl || '';
@@ -754,13 +921,19 @@
   }
 
   function collectConfig(extra = {}) {
+    syncTemplateFromForm();
+    const multi = $('#multiTemplateEnabled').checked;
+
     return {
       apiKey: $('#apiKey').value.trim(),
       allianceName: $('#allianceName').value.trim(),
       allianceId: $('#allianceId').value.trim(),
       publicBaseUrl: $('#publicBaseUrl').value.trim(),
-      messageSubject: $('#subject').value,
-      messageHTML: $('#messageHtml').value,
+      messageSubject: multi ? state.config.messageSubject : $('#subject').value,
+      messageHTML: multi ? state.config.messageHTML : $('#messageHtml').value,
+      templates: state.templates.map((template) => ({...template})),
+      multiTemplateEnabled: multi,
+      templateMode: $('#templateMode').value,
       analyticsEnabled: $('#analyticsEnabled').checked,
       behindProxy: $('#behindProxy').checked,
       updatePeriodMilliseconds: Number($('#sweepInterval').value),
@@ -815,7 +988,7 @@
           <td class="strong">${esc(campaign.name)}</td>
           <td class="mono dim">${fmtDay(campaign.createdTime)}</td>
           <td class="num">${fmtNumber(campaign.sentCount)}</td>
-          <td class="num">${fmtNumber(campaign.messagePixel?.readCount)}</td>
+          <td class="num">${fmtNumber(campaign.opens ?? campaign.messagePixel?.readCount)}</td>
           <td class="num">${fmtNumber(campaign.linkReads)}</td>
           <td class="num">${campaign.openRate ?? 0}%</td>
           <td class="num">${campaign.clickRate ?? 0}%</td>
@@ -827,6 +1000,47 @@
         <table>
           <thead><tr><th>Campaign</th><th>Created</th><th class="num">Sent</th><th class="num">Opens</th><th class="num">Clicks</th><th class="num">Open rate</th><th class="num">Click rate</th></tr></thead>
           <tbody>${body}</tbody>
+        </table>
+      </div>`;
+
+    const byTemplate = new Map();
+
+    for (const campaign of campaigns) {
+      for (const template of campaign.templates || []) {
+        const entry = byTemplate.get(template.id) ?? {
+          id: template.id,
+          name: template.name,
+          sent: 0,
+          opens: 0,
+          clicks: 0,
+        };
+
+        entry.sent += template.sent || 0;
+        entry.opens += template.opens || 0;
+        entry.clicks += template.clicks || 0;
+        byTemplate.set(template.id, entry);
+      }
+    }
+
+    const templateRows = [...byTemplate.values()].sort((a, b) => a.id.localeCompare(b.id));
+    $('#templateStatsMeta').textContent = `${templateRows.length} slot(s) with activity`;
+
+    const templateBody = templateRows.length ?
+      templateRows.map((template) => `
+        <tr>
+          <td class="strong">${esc(template.name)} <span class="mono dim">${esc(template.id.toUpperCase())}</span></td>
+          <td class="num">${fmtNumber(template.sent)}</td>
+          <td class="num">${fmtNumber(template.opens)}</td>
+          <td class="num">${fmtNumber(template.clicks)}</td>
+          <td class="num">${template.sent > 0 ? Math.round((template.opens / template.sent) * 100) : 0}%</td>
+        </tr>`).join('') :
+      `<tr><td colspan="5">${emptyState('No template activity yet', 'Per-template opens appear once multi-template sends carry tracking.')}</td></tr>`;
+
+    $('#templateTable').innerHTML = `
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Template</th><th class="num">Sent</th><th class="num">Opens</th><th class="num">Clicks</th><th class="num">Open rate</th></tr></thead>
+          <tbody>${templateBody}</tbody>
         </table>
       </div>`;
   }

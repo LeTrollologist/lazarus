@@ -55,10 +55,16 @@ class AnalyticsService {
     return await database.getCampaigns();
   }
 
-  /** Adds one to the latest campaign's send counter. */
-  async incrementSentCount(): Promise<void> {
+  /** Adds one to the latest campaign's send counter, optionally per template. */
+  async incrementSentCount(templateId?: string): Promise<void> {
     const campaign = await this.ensureCampaign();
     campaign.sentCount += 1;
+
+    if (templateId) {
+      campaign.templateSent ??= {};
+      campaign.templateSent[templateId] = (campaign.templateSent[templateId] ?? 0) + 1;
+    }
+
     await database.saveCampaign(campaign);
   }
 
@@ -68,7 +74,7 @@ class AnalyticsService {
    * internet-reachable origin is configured (a localhost pixel would only
    * burn the recipient's bandwidth).
    */
-  async instrumentMessage(html: string): Promise<string> {
+  async instrumentMessage(html: string, templateId?: string): Promise<string> {
     if (!state.telemetryActive()) return html;
 
     const campaign = await this.ensureCampaign();
@@ -81,21 +87,47 @@ class AnalyticsService {
       if (!href || href.startsWith('#') || href.startsWith('mailto:')) continue;
       if (href.includes('"')) continue;
 
-      const link = await this.getOrCreateLink(campaign, href);
+      const link = await this.getOrCreateLink(campaign, href, templateId);
       anchor.setAttribute('href', `${base}/t/l/${link.id}`);
     }
 
-    const pixel = `<img src="${base}/t/p/${campaign.messagePixel.id}.gif" width="1" height="1" alt="" style="display:none" />`;
-    return `${root.toString()}${pixel}`;
+    const pixel = templateId ?
+      this.getTemplatePixel(campaign, templateId) :
+      campaign.messagePixel;
+
+    if (templateId) await database.saveCampaign(campaign);
+
+    const image = `<img src="${base}/t/p/${pixel.id}.gif" width="1" height="1" alt="" style="display:none" />`;
+    return `${root.toString()}${image}`;
   }
 
-  private async getOrCreateLink(campaign: Campaign, url: string): Promise<CampaignLink> {
-    const existing = campaign.links.find((link) => link.url === url);
+  private getTemplatePixel(campaign: Campaign, templateId: string) {
+    campaign.templatePixels ??= {};
+
+    if (!campaign.templatePixels[templateId]) {
+      campaign.templatePixels[templateId] = {
+        id: newId(),
+        readCount: 0,
+        readHistory: [],
+      };
+    }
+
+    return campaign.templatePixels[templateId];
+  }
+
+  private async getOrCreateLink(
+      campaign: Campaign,
+      url: string,
+      templateId?: string,
+  ): Promise<CampaignLink> {
+    const existing = campaign.links.find((link) =>
+      link.url === url && link.templateId === templateId);
     if (existing) return existing;
 
     const link: CampaignLink = {
       id: newId(),
       url,
+      templateId,
       readCount: 0,
       readHistory: [],
     };
@@ -109,7 +141,8 @@ class AnalyticsService {
   async recordPixelOpen(pixelId: string): Promise<boolean> {
     const campaign = await database.findCampaignByPixel(pixelId);
     if (!campaign) return false;
-    await database.recordPixelRead(campaign);
+
+    await database.recordPixelRead(campaign, pixelId);
     return true;
   }
 

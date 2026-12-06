@@ -7,6 +7,8 @@ build
 #Runtime files
 config.json
 state.json
+queue.json
+queue.json.tmp
 
 # databases
 *.db

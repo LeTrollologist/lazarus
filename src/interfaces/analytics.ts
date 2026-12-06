@@ -12,6 +12,7 @@ export interface CampaignPixel {
 
 export interface CampaignLink extends CampaignPixel {
   url: string;
+  templateId?: string;
 }
 
 export interface Campaign {
@@ -20,6 +21,9 @@ export interface Campaign {
   createdTime: number;
   sentCount: number;
   messagePixel: CampaignPixel;
+  /** One pixel per multi-template slot, so opens can be attributed. */
+  templatePixels?: Record<string, CampaignPixel>;
+  templateSent?: Record<string, number>;
   links: CampaignLink[];
 }
 

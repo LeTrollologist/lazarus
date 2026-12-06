@@ -12,6 +12,8 @@ import state from '../services/state';
 import {publicDir} from '../utilities/paths';
 import trackingRouter from './routers/tracking';
 import {hasPlaceholders, lockSummary} from '../utilities/locks';
+import {templateIssues} from '../utilities/templates';
+import {normalizeTemplates} from '../config/defaults';
 
 /**
  * Builds the HTTP surface. Kept separate from `listen` so tests can run the
@@ -86,6 +88,13 @@ export function createApp(): express.Express {
       },
       locks: lockSummary(state.config.messageHTML, state.config.messageSubject),
       placeholders: hasPlaceholders(state.config.messageHTML),
+      templates: state.config.templates.map((template) => ({
+        id: template.id,
+        name: template.name,
+        weight: template.weight,
+        issues: templateIssues(template),
+        ready: templateIssues(template).length === 0,
+      })),
     });
   });
 
@@ -134,7 +143,7 @@ export function createApp(): express.Express {
       nation_id: nationId,
       nation: String(req.body?.nationName ?? 'Test Nation').slice(0, 80) || 'Test Nation',
       leader: String(req.body?.leaderName ?? 'Test Leader').slice(0, 80) || 'Test Leader',
-    });
+    }, typeof req.body?.templateId === 'string' ? req.body.templateId : undefined);
 
     res.json({ok: result.ok, error: result.error ?? null});
   });
@@ -217,6 +226,14 @@ function configFromRequest(body: Record<string, unknown>): Config | null {
   if (!html.trim() || html.length > 100_000) return null;
   if (apiKey.length > 200) return null;
 
+  const templates = normalizeTemplates(body.templates, subject, html);
+  if (templates.some((template) => !template.subject.trim() ||
+      template.subject.length > 300 ||
+      !template.html.trim() ||
+      template.html.length > 100_000)) {
+    return null;
+  }
+
   if (publicBaseUrl) {
     try {
       const url = new URL(publicBaseUrl);
@@ -235,6 +252,13 @@ function configFromRequest(body: Record<string, unknown>): Config | null {
     publicBaseUrl: publicBaseUrl.replace(/\/+$/, ''),
     messageSubject: subject,
     messageHTML: html,
+    templates,
+    multiTemplateEnabled: typeof body.multiTemplateEnabled === 'boolean' ?
+      body.multiTemplateEnabled :
+      current.multiTemplateEnabled,
+    templateMode: body.templateMode === 'weighted' || body.templateMode === 'even' ?
+      body.templateMode :
+      current.templateMode,
     analyticsEnabled: typeof body.analyticsEnabled === 'boolean' ? body.analyticsEnabled : current.analyticsEnabled,
     behindProxy: typeof body.behindProxy === 'boolean' ? body.behindProxy : current.behindProxy,
     discordPingsEnabled: typeof body.discordPingsEnabled === 'boolean' ?
@@ -261,14 +285,34 @@ function maskKey(apiKey: string): string {
 
 function withTotals(campaign: Campaign) {
   const linkReads = campaign.links.reduce((sum, link) => sum + link.readCount, 0);
-  const opens = campaign.messagePixel.readCount;
+  const templateOpens = Object.values(campaign.templatePixels ?? {})
+      .reduce((sum, pixel) => sum + pixel.readCount, 0);
+  const opens = campaign.messagePixel.readCount + templateOpens;
   const sent = campaign.sentCount;
+
+  const templateIds = new Set<string>([
+    ...Object.keys(campaign.templateSent ?? {}),
+    ...Object.keys(campaign.templatePixels ?? {}),
+    ...campaign.links.map((link) => link.templateId).filter((id): id is string => Boolean(id)),
+  ]);
+
+  const templates = [...templateIds].map((id) => ({
+    id,
+    name: state.config.templates.find((template) => template.id === id)?.name ?? id,
+    sent: campaign.templateSent?.[id] ?? 0,
+    opens: campaign.templatePixels?.[id]?.readCount ?? 0,
+    clicks: campaign.links
+        .filter((link) => link.templateId === id)
+        .reduce((sum, link) => sum + link.readCount, 0),
+  }));
 
   return {
     ...campaign,
+    opens,
     reads: opens + linkReads,
     linkReads,
     openRate: sent > 0 ? Math.round((opens / sent) * 100) : 0,
     clickRate: sent > 0 ? Math.round((linkReads / sent) * 100) : 0,
+    templates,
   };
 }

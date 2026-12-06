@@ -5,6 +5,7 @@ import {ApiQuota, Config} from '../interfaces/types';
 import {createDefaultConfig, mergeConfig} from '../config/defaults';
 import {packageManifest} from '../utilities/paths';
 import {hasPlaceholders, lockSummary} from '../utilities/locks';
+import {readinessText, templateReadiness} from '../utilities/templates';
 
 const DEFAULT_PORT = 8055;
 
@@ -31,6 +32,8 @@ class StateHandler {
   public apiQuota: ApiQuota = {used: 0, max: 0, remaining: 0, resetAfterSeconds: 0};
   public lastSweep: SweepStatus = {at: null, found: 0, queued: 0, error: null};
   public nationIDCache: number[] = [];
+  /** Round-robin position for even multi-template rotation. */
+  public templateCursor = 0;
 
   /**
    * Loads config and application state from the working directory.
@@ -80,6 +83,7 @@ class StateHandler {
     try {
       writeFileSync(join(this.workingDir, 'state.json'), JSON.stringify({
         isApplicationOn: this.isApplicationOn,
+        templateCursor: this.templateCursor,
       }));
     } catch (error) {
       console.error('Cannot write state.json:', error);
@@ -89,12 +93,29 @@ class StateHandler {
   private loadApplicationState(): void {
     try {
       const raw = readFileSync(join(this.workingDir, 'state.json'), 'utf8');
-      const parsed = JSON.parse(raw) as {isApplicationOn?: unknown};
+      const parsed = JSON.parse(raw) as {isApplicationOn?: unknown; templateCursor?: unknown};
       this.isApplicationOn = parsed.isApplicationOn === true;
+      this.templateCursor = Number.isInteger(parsed.templateCursor) ?
+        Math.max(0, Number(parsed.templateCursor)) :
+        0;
     } catch {
       // First run: relay starts switched off.
       this.isApplicationOn = false;
+      this.templateCursor = 0;
     }
+  }
+
+  /** Returns and persists the next even-rotation position. */
+  nextTemplateCursor(): number {
+    const current = this.templateCursor;
+    this.templateCursor += 1;
+    this.writeApplicationState();
+    return current;
+  }
+
+  /** Human-readable readiness for all three template slots. */
+  templatesStatus(): string {
+    return readinessText(this.config.templates);
   }
 
   private loadConfig(): void {
@@ -174,17 +195,33 @@ class StateHandler {
   /** Human-readable problems surfaced in the dashboard. */
   warnings(): string[] {
     const warnings: string[] = [];
-    const locks = lockSummary(this.config.messageHTML, this.config.messageSubject);
 
-    if (locks.count > 0) {
-      warnings.push(
-          `Message template contains ${locks.count} lock${locks.count === 1 ? '' : 's'}; ` +
-          'sending is disabled until they are removed.',
-      );
+    if (this.config.multiTemplateEnabled) {
+      const readiness = templateReadiness(this.config.templates);
+      const unready = readiness.filter((entry) => !entry.ready);
+
+      for (const entry of unready) {
+        warnings.push(`${entry.name}: ${entry.issues.join(', ')}`);
+      }
+      if (unready.length > 0) {
+        warnings.push(
+            `Multi-template sending is blocked until all ${this.config.templates.length} templates are ready.`,
+        );
+      }
+    } else {
+      const locks = lockSummary(this.config.messageHTML, this.config.messageSubject);
+
+      if (locks.count > 0) {
+        warnings.push(
+            `Message template contains ${locks.count} lock${locks.count === 1 ? '' : 's'}; ` +
+            'sending is disabled until they are removed.',
+        );
+      }
+      if (hasPlaceholders(this.config.messageHTML)) {
+        warnings.push('Message template still contains REPLACE_WITH_INVITE.');
+      }
     }
-    if (hasPlaceholders(this.config.messageHTML)) {
-      warnings.push('Message template still contains REPLACE_WITH_INVITE.');
-    }
+
     if (!this.config.apiKey) warnings.push('No Politics & War API key is configured.');
     if (this.config.analyticsEnabled && !this.config.behindProxy) {
       warnings.push(

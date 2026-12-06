@@ -63,7 +63,7 @@ test('persists campaigns and read counts', async () => {
   const campaign = await database.getCampaign('unit-test');
   assert.ok(campaign);
 
-  await database.recordPixelRead(campaign!, 1234);
+  await database.recordPixelRead(campaign!, 'pixel-abc', 1234);
   const updated = await database.getCampaign('unit-test');
 
   assert.equal(updated?.messagePixel.readCount, 1);

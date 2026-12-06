@@ -102,15 +102,11 @@ class DatabaseService {
 
   async findCampaignByPixel(pixelId: string): Promise<Campaign | null> {
     await this.whenReady();
-    return await new Promise<Campaign | null>((resolve, reject) => {
-      this.campaigns.findOne({'messagePixel.id': pixelId}, (error, doc: Campaign | null) => {
-        if (error) {
-          reject(error);
-          return;
-        }
-        resolve(doc ?? null);
-      });
-    });
+    const campaigns = await this.getCampaigns();
+
+    return campaigns.find((campaign) =>
+      campaign.messagePixel.id === pixelId ||
+      Object.values(campaign.templatePixels ?? {}).some((pixel) => pixel.id === pixelId)) ?? null;
   }
 
   async findCampaignByLink(linkId: string): Promise<Campaign | null> {
@@ -127,12 +123,22 @@ class DatabaseService {
   }
 
   /** Appends a read timestamp to a pixel and persists the campaign. */
-  async recordPixelRead(campaign: Campaign, timestamp = Date.now()): Promise<number> {
-    campaign.messagePixel.readCount += 1;
-    campaign.messagePixel.readHistory.push(timestamp);
-    campaign.messagePixel.readHistory = campaign.messagePixel.readHistory.slice(-MAX_READ_HISTORY);
+  async recordPixelRead(campaign: Campaign, pixelId: string, timestamp = Date.now()): Promise<number> {
+    let pixel: Campaign['messagePixel'] | undefined;
+
+    if (campaign.messagePixel.id === pixelId) {
+      pixel = campaign.messagePixel;
+    } else {
+      pixel = Object.values(campaign.templatePixels ?? {}).find((candidate) => candidate.id === pixelId);
+    }
+
+    if (!pixel) return 0;
+
+    pixel.readCount += 1;
+    pixel.readHistory.push(timestamp);
+    pixel.readHistory = pixel.readHistory.slice(-MAX_READ_HISTORY);
     await this.saveCampaign(campaign);
-    return campaign.messagePixel.readCount;
+    return pixel.readCount;
   }
 
   /** Appends a click timestamp to a link and persists the campaign. */

@@ -14,6 +14,10 @@ export interface Config {
   publicBaseUrl: string;
   messageSubject: string;
   messageHTML: string;
+  /** Three template slots used when multiTemplateEnabled is on. */
+  templates: MessageTemplate[];
+  multiTemplateEnabled: boolean;
+  templateMode: TemplateMode;
   /** Local open/click telemetry. Requires a reachable publicBaseUrl. */
   analyticsEnabled: boolean;
   /** Confirms the relay is behind a logging-free proxy that strips forwarding headers. */
@@ -25,6 +29,16 @@ export interface Config {
   /** How long a nation waits in the queue before it is messaged, in ms. */
   queueTime: number;
   configVersion: string;
+}
+
+export type TemplateMode = 'even' | 'weighted';
+
+export interface MessageTemplate {
+  id: string;
+  name: string;
+  subject: string;
+  html: string;
+  weight: number;
 }
 
 export interface Nation {
@@ -52,11 +66,14 @@ export interface Message {
   error?: string;
   /** True when the message was sent from the composer rather than the queue. */
   test?: boolean;
+  templateId?: string;
+  templateName?: string;
 }
 
 export interface QueuedNation {
   nation: Nation;
   timeQueued: number;
+  templateId?: string;
 }
 
 export interface SendResult {
@@ -105,6 +122,13 @@ export interface AppData {
     labels: string[];
   };
   placeholders: boolean;
+  templates: Array<{
+    id: string;
+    name: string;
+    weight: number;
+    issues: string[];
+    ready: boolean;
+  }>;
   queue: Array<{
     nation_id: number;
     nation: string;
@@ -114,6 +138,8 @@ export interface AppData {
     dueAt: number;
     attempts?: number;
     ready?: boolean;
+    templateId?: string;
+    templateName?: string;
   }>;
   sentMessages: Message[];
   lastSweep: {

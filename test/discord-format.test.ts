@@ -34,6 +34,8 @@ test('maps a Message to a notice', () => {
     nationId: 813610,
     error: undefined,
     time: 1_700_000_000_000,
+    templateId: undefined,
+    templateName: undefined,
   });
 });
 
@@ -65,6 +67,7 @@ test('summarizes successes, failures, tests, and unique names', () => {
       {name: 'Drakonia', nationId: 2},
     ],
     failures: [{nation: 'Drakonia', nationId: 813610, error: 'Rejected.'}],
+    templates: [],
   });
 });
 

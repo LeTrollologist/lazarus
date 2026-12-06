@@ -8,6 +8,7 @@ import {loadEnvFile} from './env';
 import scheduler from './jobs/scheduler';
 import {parseArguments} from './loaders/arguments';
 import database from './services/database';
+import messages from './services/messages';
 import {announce} from './services/openApp';
 import state from './services/state';
 
@@ -28,6 +29,7 @@ async function main(): Promise<void> {
 
   await database.init(state.workingDir);
   state.initState();
+  messages.initQueue(state.workingDir);
 
   const app = createApp();
   const server = app.listen(state.port, state.host, () => {

@@ -1,10 +1,13 @@
 import superagent from 'superagent';
+import {existsSync, readFileSync, renameSync, writeFileSync} from 'node:fs';
+import {join} from 'node:path';
 
-import {Message, MessageTarget, Nation, QueuedNation, SendResult} from '../interfaces/types';
+import {Message, MessageTarget, MessageTemplate, Nation, QueuedNation, SendResult} from '../interfaces/types';
 import {MESSAGE_COOLDOWN_MS, SUBJECT_LIMIT} from '../config/defaults';
 import {customizeMessage} from '../utilities/templating';
 import {compactHtml} from '../utilities/html';
 import {hasPlaceholders, lockSummary} from '../utilities/locks';
+import {chooseTemplateIndex, readinessText, templatesReady} from '../utilities/templates';
 import analytics from './analytics';
 import database from './database';
 import state from './state';
@@ -31,8 +34,46 @@ class Messages {
 
   private queue: QueueEntry[] = [];
   private flushing = false;
+  private queueFile = '';
   /** Nation ids currently mid-send, to stop a manual test racing the queue. */
   private inFlight = new Set<number>();
+
+  /**
+   * Restores the queue from disk. Called once after the working directory and
+   * config are known, before the scheduler starts.
+   */
+  initQueue(workingDir: string): void {
+    this.queueFile = join(workingDir, 'queue.json');
+
+    if (!existsSync(this.queueFile)) return;
+
+    try {
+      const raw = JSON.parse(readFileSync(this.queueFile, 'utf8')) as QueueEntry[];
+      if (!Array.isArray(raw)) return;
+
+      this.queue = raw.filter((entry) =>
+        entry &&
+        entry.nation &&
+        Number.isInteger(entry.nation.nation_id) &&
+        Number.isInteger(entry.timeQueued));
+
+      console.log(`[queue] restored ${this.queue.length} nation(s)`);
+    } catch (error) {
+      console.error('[queue] could not restore queue.json:', error);
+    }
+  }
+
+  private persistQueue(): void {
+    if (!this.queueFile) return;
+
+    try {
+      const temporary = `${this.queueFile}.tmp`;
+      writeFileSync(temporary, JSON.stringify(this.queue));
+      renameSync(temporary, this.queueFile);
+    } catch (error) {
+      console.error('[queue] could not persist queue.json:', error);
+    }
+  }
 
   /** How many nations are waiting for their queue window. */
   get queueSize(): number {
@@ -51,7 +92,25 @@ class Messages {
       dueAt: entry.timeQueued + state.config.queueTime,
       attempts: entry.attempts,
       ready: entry.nextAttemptAt <= now,
+      templateId: entry.templateId,
+      templateName: this.templateName(entry.templateId),
     }));
+  }
+
+  private templateName(templateId?: string): string | undefined {
+    if (!templateId) return undefined;
+    return state.config.templates.find((template) => template.id === templateId)?.name;
+  }
+
+  private selectTemplateId(): string | undefined {
+    const config = state.config;
+    if (!config.multiTemplateEnabled || config.templates.length === 0) return undefined;
+
+    const index = config.templateMode === 'weighted' ?
+      chooseTemplateIndex(config.templates, 'weighted', 0) :
+      chooseTemplateIndex(config.templates, 'even', state.nextTemplateCursor());
+
+    return config.templates[index]?.id;
   }
 
   /**
@@ -70,9 +129,15 @@ class Messages {
       timeQueued: Date.now(),
       attempts: 0,
       nextAttemptAt: Date.now() + state.config.queueTime,
+      templateId: this.selectTemplateId(),
     });
 
-    console.log(`Queued ${nation.nation} (#${nation.nation_id}).`);
+    const entry = this.queue[this.queue.length - 1];
+    this.persistQueue();
+    console.log(
+        `Queued ${nation.nation} (#${nation.nation_id})` +
+        `${entry.templateId ? ` for ${this.templateName(entry.templateId) ?? entry.templateId}` : ''}.`,
+    );
     return true;
   }
 
@@ -80,6 +145,7 @@ class Messages {
   clearQueue(): number {
     const count = this.queue.length;
     this.queue = [];
+    this.persistQueue();
     return count;
   }
 
@@ -89,6 +155,7 @@ class Messages {
    */
   async flushQueue(): Promise<void> {
     if (this.flushing) return;
+    if (state.config.multiTemplateEnabled && !templatesReady(state.config.templates)) return;
     this.flushing = true;
 
     try {
@@ -96,7 +163,7 @@ class Messages {
       const due = this.queue.filter((entry) => entry.nextAttemptAt <= now);
 
       for (const entry of due) {
-        const result = await this.sendMessage(entry.nation);
+        const result = await this.sendMessage(entry.nation, {templateId: entry.templateId});
         const permanent = isPermanentFailure(result.error);
 
         if (result.ok || permanent) {
@@ -117,6 +184,7 @@ class Messages {
       }
     } finally {
       this.flushing = false;
+      this.persistQueue();
     }
   }
 
@@ -131,8 +199,13 @@ class Messages {
    * @param target nation to message
    * @param options.test allows allied nations (normally blocked). The cooldown
    *   still applies, and a successful test starts it too.
+   * @param options.templateId which multi-template slot to use; ignored when
+   *   multi-template mode is off.
    */
-  async sendMessage(target: MessageTarget, options: {test?: boolean} = {}): Promise<SendResult> {
+  async sendMessage(
+      target: MessageTarget,
+      options: {test?: boolean; templateId?: string} = {},
+  ): Promise<SendResult> {
     const test = options.test === true;
     const config = state.config;
     const message: Message = {
@@ -154,18 +227,44 @@ class Messages {
       return fail(message, 'Nation is in an alliance; automated recruitment is not allowed.');
     }
 
-    const locks = lockSummary(config.messageHTML, config.messageSubject);
-    if (locks.count > 0) {
-      return fail(
-          message,
-          `Message template is locked (${locks.count} lock${locks.count === 1 ? '' : 's'}); ` +
-          'remove the <lock> blocks before sending.',
-      );
+    let template: MessageTemplate | undefined;
+
+    if (config.multiTemplateEnabled) {
+      if (!templatesReady(config.templates)) {
+        return fail(
+            message,
+            `Multi-template sending is blocked: ${readinessText(config.templates)}`,
+        );
+      }
+
+      template = options.templateId ?
+        config.templates.find((candidate) => candidate.id === options.templateId) :
+        config.templates[0];
+
+      if (!template) {
+        return fail(message, `Template ${options.templateId} was not found.`);
+      }
+
+      message.templateId = template.id;
+      message.templateName = template.name;
+    } else {
+      const locks = lockSummary(config.messageHTML, config.messageSubject);
+
+      if (locks.count > 0) {
+        return fail(
+            message,
+            `Message template is locked (${locks.count} lock${locks.count === 1 ? '' : 's'}); ` +
+            'remove the <lock> blocks before sending.',
+        );
+      }
+
+      if (hasPlaceholders(config.messageHTML)) {
+        return fail(message, 'Message still contains REPLACE_WITH_INVITE; replace it before sending.');
+      }
     }
 
-    if (hasPlaceholders(config.messageHTML)) {
-      return fail(message, 'Message still contains REPLACE_WITH_INVITE; replace it before sending.');
-    }
+    const sourceSubject = template?.subject ?? config.messageSubject;
+    const sourceHtml = template?.html ?? config.messageHTML;
 
     const nationId = target.nation_id;
 
@@ -183,7 +282,7 @@ class Messages {
         return fail(message, 'Nation was already messaged inside the 60-hour cooldown.');
       }
 
-      const rawSubject = customizeMessage(config.messageSubject, target, {
+      const rawSubject = customizeMessage(sourceSubject, target, {
         allianceName: config.allianceName,
         allianceId: config.allianceId,
       });
@@ -196,12 +295,12 @@ class Messages {
         dLog(`Subject trimmed to P&W's ${SUBJECT_LIMIT}-character limit: ${subject}`);
       }
 
-      let html = customizeMessage(config.messageHTML, target, {
+      let html = customizeMessage(sourceHtml, target, {
         allianceName: config.allianceName,
         allianceId: config.allianceId,
       });
 
-      html = await analytics.instrumentMessage(html).catch((error) => {
+      html = await analytics.instrumentMessage(html, template?.id).catch((error) => {
         dLog(`Tracking could not be applied: ${String(error)}`);
         return html;
       });
@@ -257,7 +356,7 @@ class Messages {
         message.sentTimeMilliseconds = Date.now();
 
         if (!test) {
-          await analytics.incrementSentCount().catch((error) => {
+          await analytics.incrementSentCount(template?.id).catch((error) => {
             dLog(`Could not increment campaign send count: ${String(error)}`);
           });
         }
@@ -291,8 +390,8 @@ class Messages {
   }
 
   /** Convenience wrapper for the composer. */
-  async sendTest(input: {nation_id: number; nation: string; leader: string}): Promise<SendResult> {
-    return await this.sendMessage(input, {test: true});
+  async sendTest(input: {nation_id: number; nation: string; leader: string}, templateId?: string): Promise<SendResult> {
+    return await this.sendMessage(input, {test: true, templateId});
   }
 }
 
@@ -319,7 +418,7 @@ function fail(message: Message, error: string): SendResult {
 
 function isPermanentFailure(error?: string): boolean {
   if (!error) return false;
-  return /in an alliance|60-hour cooldown|positive integer|No Politics & War API key|subject .*50 characters|cannot send a message to yourself|recipient does not exist|template is locked|REPLACE_WITH_INVITE/i
+  return /in an alliance|60-hour cooldown|positive integer|No Politics & War API key|subject .*50 characters|cannot send a message to yourself|recipient does not exist|template is locked|REPLACE_WITH_INVITE|Template .* was not found/i
       .test(error);
 }
 

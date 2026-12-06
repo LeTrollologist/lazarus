@@ -31,6 +31,7 @@ import messages from '../services/messages';
 import nationSearch from '../services/nationSearch';
 import state from '../services/state';
 import {lockSummary} from '../utilities/locks';
+import {templateReadiness} from '../utilities/templates';
 import {DiscordSettings, loadDiscordSettings} from './config';
 import {TransmissionNotice, isNotifiable, nationLink, nationLinksList, failuresText, summarize, toNotice} from './format';
 import {TransmissionBatcher} from './batcher';
@@ -78,7 +79,19 @@ export const COMMAND_DEFINITIONS = [
       .setDescription('Open the Lazarus settings panel (admin)'),
   new SlashCommandBuilder()
       .setName('editor')
-      .setDescription('Edit the subject and message HTML in a modal (admin)'),
+      .setDescription('Edit a subject and message HTML in a modal (admin)')
+      .addStringOption((option) => option
+          .setName('template')
+          .setDescription('Template slot when multi-template is on')
+          .setRequired(false)
+          .addChoices(
+              {name: 'RM1', value: 'rm1'},
+              {name: 'RM2', value: 'rm2'},
+              {name: 'RM3', value: 'rm3'},
+          )),
+  new SlashCommandBuilder()
+      .setName('templates')
+      .setDescription('Show the three template slots and readiness (admin)'),
   new SlashCommandBuilder()
       .setName('test')
       .setDescription('Send a real test message and start its cooldown (admin)')
@@ -98,7 +111,16 @@ export const COMMAND_DEFINITIONS = [
       .addStringOption((option) => option
           .setName('leader_name')
           .setDescription('Leader name used in the message tokens')
-          .setRequired(false)),
+          .setRequired(false))
+      .addStringOption((option) => option
+          .setName('template')
+          .setDescription('Template slot when multi-template is on')
+          .setRequired(false)
+          .addChoices(
+              {name: 'RM1', value: 'rm1'},
+              {name: 'RM2', value: 'rm2'},
+              {name: 'RM3', value: 'rm3'},
+          )),
   new SlashCommandBuilder()
       .setName('help')
       .setDescription('List Lazarus commands and notification modes'),
@@ -328,6 +350,10 @@ class LazarusDiscordBot {
       embed.addFields({name: 'Reason', value: truncate(notice.error)});
     }
 
+    if (notice.templateName) {
+      embed.addFields({name: 'Template', value: notice.templateName, inline: true});
+    }
+
     await this.channel.send(this.notificationOptions(embed, notice.test)).catch((error) => {
       console.error('[discord] could not post notification:', error.message);
     });
@@ -355,6 +381,15 @@ class LazarusDiscordBot {
 
     if (summary.failed > 0) {
       embed.addFields({name: 'Failures', value: truncate(failuresText(summary.failures))});
+    }
+
+    if (summary.templates.length > 0) {
+      embed.addFields({
+        name: 'Templates',
+        value: truncate(summary.templates
+            .map((template) => `${template.name}: ${template.count}`)
+            .join('\n')),
+      });
     }
 
     const onlyTests = summary.total > 0 && summary.tests === summary.total;
@@ -387,6 +422,11 @@ class LazarusDiscordBot {
         .catch(() => 0);
     const locks = lockSummary(state.config.messageHTML, state.config.messageSubject);
     const sweep = state.lastSweep;
+    const readiness = templateReadiness(state.config.templates);
+    const blocked = readiness.filter((entry) => !entry.ready);
+    const templateValue = state.config.multiTemplateEnabled ?
+      (blocked.length > 0 ? `${blocked.length} slot(s) blocked` : 'All slots ready') :
+      (locks.count > 0 ? `${locks.count} lock(s) remaining` : 'Unlocked');
 
     return new EmbedBuilder()
         .setColor(state.isApplicationOn ? ORANGE : GRAY)
@@ -395,7 +435,8 @@ class LazarusDiscordBot {
             {name: 'Relay', value: state.isApplicationOn ? 'ON' : 'OFF', inline: true},
             {name: 'Queue', value: String(messages.queueSize), inline: true},
             {name: 'Sent 24h', value: String(messaged), inline: true},
-            {name: 'Template', value: locks.count > 0 ? `${locks.count} lock(s) remaining` : 'Unlocked', inline: true},
+            {name: 'Template', value: templateValue, inline: true},
+            {name: 'Multi', value: state.config.multiTemplateEnabled ? state.config.templateMode : 'off', inline: true},
             {name: 'Telemetry', value: this.telemetryText(), inline: true},
             {name: 'Last sweep', value: sweep.at ?
               `<t:${Math.floor(sweep.at / 1000)}:R> · ${sweep.found} found · ${sweep.queued} queued` :
@@ -421,6 +462,12 @@ class LazarusDiscordBot {
       return `**${campaign.name}** — ${campaign.sentCount} sent · ${campaign.messagePixel.readCount} opens · ${clicks} clicks`;
     }).join('\n') || 'No campaigns yet';
 
+    const latest = campaigns[campaigns.length - 1];
+    const templateLines = latest ? Object.entries(latest.templateSent ?? {}).map(([id, sent]) => {
+      const name = state.config.templates.find((template) => template.id === id)?.name ?? id;
+      return `${name}: ${sent}`;
+    }).join(' · ') : '';
+
     return new EmbedBuilder()
         .setColor(ORANGE)
         .setTitle('Lazarus analytics')
@@ -435,6 +482,7 @@ class LazarusDiscordBot {
               `<t:${Math.floor(sweep.at / 1000)}:R> · ${sweep.found} found · ${sweep.queued} queued` :
               'No sweep yet'},
             {name: 'Campaigns', value: truncate(campaignLines)},
+            ...(templateLines ? [{name: 'Templates (latest)', value: truncate(templateLines)}] : []),
         )
         .setFooter({text: 'Lazarus · Cerberus Network'})
         .setTimestamp();
@@ -442,17 +490,26 @@ class LazarusDiscordBot {
 
   private settingsEmbed(): EmbedBuilder {
     const locks = lockSummary(state.config.messageHTML, state.config.messageSubject);
+    const readiness = templateReadiness(state.config.templates);
+    const templateLines = readiness
+        .map((entry) => `${entry.ready ? '✓' : '✗'} ${entry.name}` +
+          (entry.ready ? '' : ` — ${entry.issues.join(', ')}`))
+        .join('\n');
 
     return new EmbedBuilder()
-        .setColor(locks.count > 0 ? ORANGE : GOOD)
+        .setColor(locks.count > 0 || readiness.some((entry) => !entry.ready) ? ORANGE : GOOD)
         .setTitle('Lazarus settings')
         .addFields(
             {name: 'Relay', value: state.isApplicationOn ? 'ON' : 'OFF', inline: true},
             {name: 'Template', value: locks.count > 0 ? `${locks.count} lock(s) remaining` : 'Unlocked', inline: true},
+            {name: 'Multi-template', value: state.config.multiTemplateEnabled ?
+              `On — ${state.config.templateMode}` :
+              'Off', inline: true},
             {name: 'Telemetry', value: this.telemetryText(), inline: true},
             {name: 'Pings', value: !state.config.discordPingsEnabled ?
               'Off' :
               (this.settings?.pingRoleId ? `On — <@&${this.settings.pingRoleId}>` : 'On — role not set'), inline: true},
+            {name: 'Templates', value: truncate(templateLines)},
             {name: 'API key', value: maskKey(state.config.apiKey), inline: true},
             {name: 'Alliance', value: `${state.config.allianceName}${state.config.allianceId ? ` (${state.config.allianceId})` : ''}`, inline: true},
             {name: 'Public URL', value: state.config.publicBaseUrl || 'not set', inline: true},
@@ -463,8 +520,8 @@ class LazarusDiscordBot {
         .setTimestamp();
   }
 
-  private settingsRow(): ActionRowBuilder<ButtonBuilder> {
-    return new ActionRowBuilder<ButtonBuilder>().addComponents(
+  private settingsComponents(): ActionRowBuilder<ButtonBuilder>[] {
+    const first = new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
             .setCustomId('lz:relay')
             .setLabel(state.isApplicationOn ? 'Turn relay off' : 'Turn relay on')
@@ -486,6 +543,22 @@ class LazarusDiscordBot {
             .setLabel('Refresh')
             .setStyle(ButtonStyle.Secondary),
     );
+
+    const second = new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+            .setCustomId('lz:multi')
+            .setLabel(state.config.multiTemplateEnabled ? 'Multi off' : 'Multi on')
+            .setStyle(state.config.multiTemplateEnabled ? ButtonStyle.Danger : ButtonStyle.Secondary),
+        new ButtonBuilder()
+            .setCustomId('lz:mode')
+            .setLabel(`Mode: ${state.config.templateMode}`)
+            .setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId('lz:edit:rm1').setLabel('Edit RM1').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId('lz:edit:rm2').setLabel('Edit RM2').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId('lz:edit:rm3').setLabel('Edit RM3').setStyle(ButtonStyle.Secondary),
+    );
+
+    return [first, second];
   }
 
   private queueEmbed(): EmbedBuilder {
@@ -520,7 +593,7 @@ class LazarusDiscordBot {
         await this.handleCommand(interaction);
       } else if (interaction.isButton() && interaction.customId.startsWith('lz:')) {
         await this.handleButton(interaction);
-      } else if (interaction.isModalSubmit() && interaction.customId === 'lz:editor-submit') {
+      } else if (interaction.isModalSubmit() && interaction.customId.startsWith('lz:editor-submit')) {
         await this.handleEditorSubmit(interaction);
       }
     } catch (error) {
@@ -700,14 +773,24 @@ class LazarusDiscordBot {
       case 'settings': {
         await interaction.reply({
           embeds: [this.settingsEmbed()],
-          components: [this.settingsRow()],
+          components: this.settingsComponents(),
+          flags: MessageFlags.Ephemeral,
+        });
+        break;
+      }
+
+      case 'templates': {
+        await interaction.reply({
+          embeds: [this.templatesEmbed()],
           flags: MessageFlags.Ephemeral,
         });
         break;
       }
 
       case 'editor': {
-        await interaction.showModal(this.editorModal());
+        const selected = interaction.options.getString('template') ??
+          (state.config.multiTemplateEnabled ? state.config.templates[0]?.id : undefined);
+        await interaction.showModal(this.editorModal(selected ?? undefined));
         break;
       }
 
@@ -730,7 +813,7 @@ class LazarusDiscordBot {
           nation_id: nationId,
           nation: interaction.options.getString('nation_name') ?? `Nation ${nationId}`,
           leader: interaction.options.getString('leader_name') ?? 'Operative',
-        });
+        }, interaction.options.getString('template') ?? undefined);
 
         await interaction.editReply({
           content: result.ok ?
@@ -775,19 +858,47 @@ class LazarusDiscordBot {
         return;
       }
 
-      case 'lz:refresh':
-      default:
+      case 'lz:multi': {
+        state.writeConfig({
+          ...state.config,
+          multiTemplateEnabled: !state.config.multiTemplateEnabled,
+        });
         break;
+      }
+
+      case 'lz:mode': {
+        state.writeConfig({
+          ...state.config,
+          templateMode: state.config.templateMode === 'even' ? 'weighted' : 'even',
+        });
+        break;
+      }
+
+      case 'lz:refresh':
+        break;
+
+      default: {
+        if (interaction.customId.startsWith('lz:edit:')) {
+          const templateId = interaction.customId.slice('lz:edit:'.length);
+          await interaction.showModal(this.editorModal(templateId));
+          return;
+        }
+        break;
+      }
     }
 
     await interaction.update({
       embeds: [this.settingsEmbed()],
-      components: [this.settingsRow()],
+      components: this.settingsComponents(),
     });
   }
 
-  private editorModal(): ModalBuilder {
-    const html = state.config.messageHTML;
+  private editorModal(templateId?: string): ModalBuilder {
+    const template = templateId ?
+      state.config.templates.find((candidate) => candidate.id === templateId) :
+      undefined;
+    const subject = template?.subject ?? state.config.messageSubject;
+    const html = template?.html ?? state.config.messageHTML;
     const part1 = html.slice(0, 4000);
     const part2 = html.slice(4000, 8000);
 
@@ -797,7 +908,7 @@ class LazarusDiscordBot {
         .setStyle(TextInputStyle.Short)
         .setMaxLength(300)
         .setRequired(true)
-        .setValue(state.config.messageSubject.slice(0, 300));
+        .setValue(subject.slice(0, 300));
 
     const part1Input = new TextInputBuilder()
         .setCustomId('html1')
@@ -817,8 +928,8 @@ class LazarusDiscordBot {
     if (part2) part2Input.setValue(part2);
 
     return new ModalBuilder()
-        .setCustomId('lz:editor-submit')
-        .setTitle('Lazarus message editor')
+        .setCustomId(`lz:editor-submit:${template?.id ?? 'single'}`)
+        .setTitle(`Edit ${template?.name ?? 'message'}`.slice(0, 45))
         .addComponents(
             new ActionRowBuilder<TextInputBuilder>().addComponents(subjectInput),
             new ActionRowBuilder<TextInputBuilder>().addComponents(part1Input),
@@ -829,6 +940,7 @@ class LazarusDiscordBot {
   private async handleEditorSubmit(interaction: ModalSubmitInteraction): Promise<void> {
     if (!(await this.requireAdmin(interaction))) return;
 
+    const templateId = interaction.customId.split(':')[2] ?? 'single';
     const subject = interaction.fields.getTextInputValue('subject');
     const html1 = interaction.fields.getTextInputValue('html1');
     const html2 = interaction.fields.getTextInputValue('html2');
@@ -842,15 +954,60 @@ class LazarusDiscordBot {
       return;
     }
 
-    state.writeConfig({...state.config, messageSubject: subject, messageHTML: html});
+    let savedAs = 'message';
+
+    if (templateId !== 'single' && state.config.multiTemplateEnabled) {
+      const template = state.config.templates.find((candidate) => candidate.id === templateId);
+
+      if (!template) {
+        await interaction.reply({
+          content: `Template ${templateId} was not found.`,
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
+
+      const templates = state.config.templates.map((candidate) =>
+        candidate.id === templateId ? {...candidate, subject, html} : candidate);
+
+      state.writeConfig({...state.config, templates});
+      savedAs = template.name;
+    } else {
+      state.writeConfig({...state.config, messageSubject: subject, messageHTML: html});
+    }
+
     const locks = lockSummary(html, subject);
+    const readiness = state.config.multiTemplateEnabled ?
+      ` ${state.templatesStatus()}` :
+      '';
 
     await interaction.reply({
       content: locks.count > 0 ?
-        `Saved. ${locks.count} lock(s) remain, so sending stays disabled.` :
-        'Saved. The template is unlocked.',
+        `Saved ${savedAs}. ${locks.count} lock(s) remain, so sending stays disabled.${readiness}` :
+        `Saved ${savedAs}. The template is unlocked.${readiness}`,
       flags: MessageFlags.Ephemeral,
     });
+  }
+
+  private templatesEmbed(): EmbedBuilder {
+    const readiness = templateReadiness(state.config.templates);
+    const description = readiness.map((entry, index) => {
+      const template = state.config.templates[index];
+      const status = entry.ready ? 'ready' : `blocked: ${entry.issues.join(', ')}`;
+
+      return `**${entry.name}** (${entry.id})\n` +
+        `Weight ${template.weight} · ${status}\n` +
+        `Subject: \`${truncate(template.subject, 80)}\``;
+    }).join('\n\n');
+
+    return new EmbedBuilder()
+        .setColor(readiness.every((entry) => entry.ready) ? GOOD : ORANGE)
+        .setTitle(`Template slots — ${state.config.multiTemplateEnabled ?
+          `multi on (${state.config.templateMode})` :
+          'multi off'}`)
+        .setDescription(description)
+        .setFooter({text: 'Lazarus · use /settings to toggle multi-template'})
+        .setTimestamp();
   }
 
   private helpEmbed(): EmbedBuilder {
@@ -869,8 +1026,9 @@ class LazarusDiscordBot {
           '',
           '**Template**',
           '`/settings` — admin panel with buttons',
-          '`/editor` — edit subject + HTML in a modal',
-          '`/test nation_id:<id> confirm:true` — real test send',
+          '`/templates` — three slots, weights, readiness',
+          '`/editor template:<rm1|rm2|rm3>` — edit a slot in a modal',
+          '`/test nation_id:<id> confirm:true template:<rm1|rm2|rm3>` — real test send',
           '',
           '`/help` — this list',
           '',
