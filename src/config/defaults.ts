@@ -158,7 +158,7 @@ export function createDefaultConfig(): Config {
     behindProxy: false,
     discordPingsEnabled: true,
     updatePeriodMilliseconds: 180_000,
-    queueTime: 300_000,
+    queueTime: 210_000,
     configVersion: CONFIG_VERSION,
   };
 }

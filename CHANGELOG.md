@@ -3,6 +3,14 @@
 All notable changes to Lazarus. This project started as a rebuild of
 `bsnk-dev/bar3-server` 1.1.1 (MIT, 2022).
 
+## 2.6.1 — 2026-12-07
+
+### Changed
+
+- Default queue window lowered from 5 minutes to **3 minutes 30 seconds**. The
+  composer/settings select now offers `210000` directly. Existing installs keep
+  their saved `queueTime`; this only changes the default for new configs.
+
 ## 2.6.0 — 2026-12-06
 
 ### Added

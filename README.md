@@ -29,8 +29,8 @@ the **Cerberus** alliance from *Mass Effect 2*.
 
 - **Sweeps the nation feed** every few minutes for nations founded in the last
   24 hours, at or below score 50, unaligned, and not on vacation.
-- **Queues them** for a configurable window (default 5 minutes) before sending,
-  so a brand-new player is not hit within seconds of founding.
+- **Queues them** for a configurable window (default 3 minutes 30 seconds) before
+  sending, so a brand-new player is not hit within seconds of founding.
 - **Sends one message at a time**, 1.5 seconds apart, with a persisted
   **60-hour per-nation cooldown** — the same nation is never messaged twice
   inside the window, even across restarts. The cooldown is reserved *before*
@@ -319,7 +319,7 @@ Everything is saved to `config.json` in the working directory:
 | `analyticsEnabled` | `false` | Local open/click tracking |
 | `behindProxy` | `false` | Required for telemetry; declares a logging-free proxy |
 | `updatePeriodMilliseconds` | `180000` | Sweep cadence, clamped to 1–60 min |
-| `queueTime` | `300000` | Queue window, clamped to 1–60 min |
+| `queueTime` | `210000` | Queue window, clamped to 1–60 min |
 
 `state.json` holds the relay on/off switch and the even-rotation cursor.
 `queue.json` holds the durable send queue and each entry's template assignment.

@@ -11,6 +11,7 @@ test('returns defaults for an empty file', () => {
   assert.equal(config.discordPingsEnabled, true);
   assert.equal(config.templates.length, 3);
   assert.equal(config.multiTemplateEnabled, false);
+  assert.equal(config.queueTime, 210_000);
   assert.ok(config.messageHTML.includes('Cerberus'));
 });
 
