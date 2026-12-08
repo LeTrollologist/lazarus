@@ -47,6 +47,15 @@
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
   }[char]));
 
+  const nationLink = (name, nationId) => {
+    const id = Number(nationId);
+    const label = esc(name || '—');
+    if (!Number.isInteger(id) || id <= 0) return label;
+
+    return `<a class="nation-link" href="https://politicsandwar.com/nation/id=${id}" ` +
+      `target="_blank" rel="noopener noreferrer">${label}</a>`;
+  };
+
   const fmtTime = (timestamp) => new Date(timestamp).toLocaleTimeString([], {
     hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
   });
@@ -374,7 +383,7 @@
     const queueBody = queue.length ?
       queue.map((entry) => `
         <tr>
-          <td class="strong">${esc(entry.nation)}</td>
+          <td class="strong">${nationLink(entry.nation, entry.nation_id)}</td>
           <td class="mono dim">#${esc(entry.nation_id)}</td>
           <td>${esc(entry.leader)}</td>
           <td>${esc(entry.templateName || '—')}</td>
@@ -418,7 +427,7 @@
         return `
           <tr class="${message.successful ? '' : 'row-error'}">
             <td class="mono dim">${fmtTime(message.sentTimeMilliseconds)}</td>
-            <td class="strong">${esc(nation.nation || '—')}</td>
+            <td class="strong">${nationLink(nation.nation, nation.nation_id)}</td>
             <td>${statusChip(message)}</td>
             <td class="dim" title="${esc(message.error || '')}">
               ${esc(truncate(message.error || (message.test ? 'Manual test transmission' : 'Delivered'), 36))}
@@ -446,7 +455,7 @@
         return `
           <tr class="${message.successful ? '' : 'row-error'}">
             <td class="mono dim">${fmtTime(message.sentTimeMilliseconds)}</td>
-            <td class="strong">${esc(nation.nation || '—')}</td>
+            <td class="strong">${nationLink(nation.nation, nation.nation_id)}</td>
             <td class="mono dim">#${esc(nation.nation_id ?? '—')}</td>
             <td>${esc(nation.leader || '—')}</td>
             <td>${esc(message.templateName || '—')}</td>

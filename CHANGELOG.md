@@ -3,6 +3,13 @@
 All notable changes to Lazarus. This project started as a rebuild of
 `bsnk-dev/bar3-server` 1.1.1 (MIT, 2022).
 
+## 2.6.2 — 2026-12-07
+
+### Changed
+
+- Nation names in the Console queue, recent transmissions, and the Transmissions
+  page now link to their Politics & War nation pages.
+
 ## 2.6.1 — 2026-12-07
 
 ### Changed

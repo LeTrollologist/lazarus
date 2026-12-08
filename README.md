@@ -58,7 +58,8 @@ the **Cerberus** alliance from *Mass Effect 2*.
   party. Campaigns roll up sends, opens, clicks, rates, and per-template
   activity.
 - **Stays out of the way**: one Node process, one dashboard, one data directory
-  (`config.json`, `state.json`, `queue.json`, NeDB files).
+  (`config.json`, `state.json`, `queue.json`, NeDB files). Nation names in the
+  queue, recent sends, and sent log link to their P&W pages.
 
 ## Multi-template sending
 
