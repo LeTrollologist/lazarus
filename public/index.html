@@ -46,6 +46,10 @@
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17V9M8 17V3M13 17v-6M18 17V6"/></svg>
           <span>Telemetry</span>
         </button>
+        <button class="nav-item" data-view="taxes" type="button">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17h14M5 17V9M10 17V5M15 17v-4"/><circle cx="10" cy="3" r="1.5"/></svg>
+          <span>Taxes</span>
+        </button>
         <button class="nav-item" data-view="transmissions" type="button">
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 10 18 3l-4 14-4.5-4.5L2.5 10z"/><path d="M9.5 12.5 18 3"/></svg>
           <span>Transmissions</span>
@@ -251,6 +255,107 @@
             Opens and clicks are recorded by this server. Nothing is sent to a third party.
             Tracking requires a public base URL that a Politics &amp; War recipient can reach.
           </p>
+        </section>
+
+        <!-- ───────────────────────────── TAX PANEL ─────────────────────────── -->
+        <section class="view hidden" data-view-panel="taxes">
+          <header class="view-head">
+            <div>
+              <span class="eyebrow">Cerberus Treasury</span>
+              <h1>Tax panel</h1>
+            </div>
+            <div class="view-actions">
+              <span class="save-state" id="taxMeta">Not loaded</span>
+              <button class="btn btn-primary" id="taxRefreshBtn" type="button">Refresh from API</button>
+            </div>
+          </header>
+
+          <div class="tax-error hidden" id="taxError" role="status"></div>
+
+          <div class="grid-4">
+            <article class="metric">
+              <span class="metric-label">Cash collected</span>
+              <span class="metric-value" id="taxCash">$0</span>
+              <p class="metric-sub" id="taxCashSub">Across the selected range.</p>
+            </article>
+            <article class="metric">
+              <span class="metric-label">Bank records</span>
+              <span class="metric-value" id="taxRecords">0</span>
+              <p class="metric-sub" id="taxRecordsSub">Incoming taxes and deposits.</p>
+            </article>
+            <article class="metric">
+              <span class="metric-label">Members</span>
+              <span class="metric-value" id="taxMembers">0</span>
+              <p class="metric-sub">Unique senders in range.</p>
+            </article>
+            <article class="metric">
+              <span class="metric-label">Tax / deposit</span>
+              <span class="metric-value" id="taxKinds">0 / 0</span>
+              <p class="metric-sub" id="taxKindsSub">Classified from tax id and note.</p>
+            </article>
+          </div>
+
+          <div class="tax-toolbar">
+            <label for="taxRange">Range
+              <select id="taxRange">
+                <option value="24h">Today</option>
+                <option value="7d">Last 7 days</option>
+                <option value="30d" selected>Last 30 days</option>
+              </select>
+            </label>
+            <label for="taxKind">Kind
+              <select id="taxKind">
+                <option value="all">All records</option>
+                <option value="tax">Taxes</option>
+                <option value="deposit">Deposits</option>
+                <option value="other">Other</option>
+              </select>
+            </label>
+            <label for="taxChartType">Chart
+              <select id="taxChartType">
+                <option value="cash">Cash flow</option>
+                <option value="resources">Resources</option>
+              </select>
+            </label>
+            <span class="panel-meta" id="taxWindow"></span>
+          </div>
+
+          <div class="tax-layout">
+            <section class="panel">
+              <header class="panel-head">
+                <h2 id="taxChartTitle">Cash flow</h2>
+                <span class="panel-meta" id="taxChartMeta">Daily totals</span>
+              </header>
+              <div class="tax-chart" id="taxChart"></div>
+              <div class="tax-legend" id="taxLegend"></div>
+            </section>
+
+            <section class="panel">
+              <header class="panel-head">
+                <h2>Members</h2>
+                <span class="panel-meta" id="taxMemberMeta">Chart selection</span>
+              </header>
+              <div id="taxMemberTable"></div>
+            </section>
+          </div>
+
+          <div class="tax-layout tax-layout--lower">
+            <section class="panel">
+              <header class="panel-head">
+                <h2>Resources collected</h2>
+                <span class="panel-meta">Selected range</span>
+              </header>
+              <div id="taxResourceTable"></div>
+            </section>
+
+            <section class="panel">
+              <header class="panel-head">
+                <h2>Recent records</h2>
+                <span class="panel-meta" id="taxRecordMeta"></span>
+              </header>
+              <div id="taxRecordTable"></div>
+            </section>
+          </div>
         </section>
 
         <!-- ────────────────────────── TRANSMISSIONS ────────────────────────── -->

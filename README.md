@@ -42,6 +42,9 @@ the **Cerberus** alliance from *Mass Effect 2*.
   per nation, evenly or weighted. Each nation still gets exactly one message.
   All three must be unlocked before anything sends, and the queue survives a
   restart with its assignments intact.
+- **Cerberus Treasury tax panel.** Reads the alliance's incoming bank records
+  through the official v3 API and turns them into cash/resource totals, a daily
+  chart, a per-member breakdown, and a filterable record table.
 - **Tracks opens and clicks locally** — your own pixel and redirect, no third
   party. Campaigns roll up sends, opens, clicks, rates, and per-template
   activity.
@@ -84,6 +87,29 @@ and **RM3**. Each slot has its own subject, HTML, lock checklist, and preview.
 
 The first time multi-template is enabled, all three slots are seeded from the
 current single template. Edit and unlock each one before turning the relay on.
+
+## Tax panel
+
+The **Taxes** view is a Cerberus Treasury panel built from the official Politics
+& War v3 `bankrecs` query — no scraping, no Firebase, no third-party copy of
+alliance finances.
+
+- **Incoming bank records only**: `receiver_id` is the alliance, last 30 days.
+- **Cash and resources**: money, food, coal, oil, uranium, lead, iron, bauxite,
+  gasoline, munitions, steel, and aluminum.
+- **Filters**: Today / 7 days / 30 days, and All / Taxes / Deposits / Other.
+- **Charts**: daily cash flow or resource lines, filtered by selected members.
+- **Members**: cash and record counts, with checkboxes that drive the chart.
+- **Records**: date, linked member, kind, cash, resources, and note.
+- **Classification**: a non-zero `tax_id` or a note containing “tax” is a tax;
+  “deposit” is a deposit; everything else is other (`#ignore` lands here).
+
+Data is cached in `tax-cache.json` for ten minutes; **Refresh from API** forces a
+reload. The panel needs a configured alliance id and API key, and each refresh
+uses API quota. If the API is unavailable, the last cache is shown and marked
+stale.
+
+The panel is read-only: it never moves resources or changes tax brackets.
 
 ## Screens
 
@@ -324,7 +350,8 @@ Everything is saved to `config.json` in the working directory:
 
 `state.json` holds the relay on/off switch and the even-rotation cursor.
 `queue.json` holds the durable send queue and each entry's template assignment.
-Older configs without `templates` are seeded from the single template on load.
+`tax-cache.json` holds the last tax snapshot. Older configs without `templates`
+are seeded from the single template on load.
 
 `PUBLIC_BASE_URL` and `BEHIND_PROXY` environment variables override the matching
 config fields at startup, which is how the privacy compose file configures the
@@ -341,6 +368,7 @@ expanded length as you type.
 | `GET` | `/healthz` | Liveness and version |
 | `GET` | `/api/appData` | Dashboard snapshot: state, queue, sends, quota |
 | `GET` | `/api/config` | Config with the API key redacted |
+| `GET` | `/api/taxes?range=24h\|7d\|30d&kind=all\|tax\|deposit\|other` | Tax snapshot; `refresh=1` bypasses the cache |
 | `POST` | `/api/config` | Validate and save config (omit `apiKey` to keep it) |
 | `POST` | `/api/setApplicationState` | `{applicationOn: boolean}` |
 | `POST` | `/api/sweep` | Force a sweep now |
@@ -430,8 +458,8 @@ repair and the rebrand:
 - **The API key is never returned** — the dashboard only receives a mask.
 - **Dependencies and toolchain are current**: Express 4.21, TypeScript 5.7,
   Node 20 target, `pkg`/Node 12 packaging removed, Docker added.
-- **Tests and lint**: 96 tests across the relay, config, database, HTML
-  compaction, locks, templates, queue persistence, privacy, Discord
+- **Tests and lint**: 98 tests across the relay, config, database, HTML
+  compaction, locks, templates, queue persistence, taxes, privacy, Discord
   formatting/batching/commands/pings, env loading, and HTTP surface; ESLint
   configured for TypeScript.
 

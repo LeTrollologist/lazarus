@@ -9,6 +9,7 @@ import database from '../services/database';
 import messages from '../services/messages';
 import nationSearch from '../services/nationSearch';
 import state from '../services/state';
+import taxes, {TaxError, TaxKindFilter, TaxRange} from '../services/taxes';
 import {publicDir} from '../utilities/paths';
 import trackingRouter from './routers/tracking';
 import {hasPlaceholders, lockSummary} from '../utilities/locks';
@@ -98,8 +99,32 @@ export function createApp(): express.Express {
     });
   });
 
-  app.get('/api/config', (req, res) => {
-    const {apiKey, ...rest} = state.config;
+  app.get('/api/taxes', async (req, res) => {
+    const range: TaxRange = req.query.range === '24h' || req.query.range === '7d' ?
+      req.query.range :
+      '30d';
+    const kind: TaxKindFilter = req.query.kind === 'tax' ||
+      req.query.kind === 'deposit' ||
+      req.query.kind === 'other' ?
+      req.query.kind :
+      'all';
+
+    try {
+      const snapshot = await taxes.getSnapshot({
+        range,
+        kind,
+        force: req.query.refresh === '1',
+      });
+      res.json(snapshot);
+    } catch (error) {
+      const status = error instanceof TaxError ? error.status : 502;
+      res.status(status).json({
+        error: error instanceof Error ? error.message : 'Could not load tax records.',
+      });
+    }
+  });
+
+  app.get('/api/config', (req, res) => {    const {apiKey, ...rest} = state.config;
 
     res.setHeader('Cache-Control', 'no-store');
     res.json({

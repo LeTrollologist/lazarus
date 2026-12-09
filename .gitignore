@@ -9,6 +9,8 @@ config.json
 state.json
 queue.json
 queue.json.tmp
+tax-cache.json
+tax-cache.json.tmp
 
 # databases
 *.db
