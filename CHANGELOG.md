@@ -3,26 +3,6 @@
 All notable changes to Lazarus. This project started as a rebuild of
 `bsnk-dev/bar3-server` 1.1.1 (MIT, 2022).
 
-## 2.7.0 — 2026-12-09
-
-### Added
-
-- **Cerberus Treasury tax panel** (`Taxes` view).
-  - Reads incoming alliance bank records through the official v3 `bankrecs`
-    query; no scraping and no third-party finance backend.
-  - Cash and resource totals, daily cash/resource chart, member breakdown with
-    chart selection, and a filterable record table.
-  - Ranges: today, 7 days, 30 days. Kinds: all, taxes, deposits, other.
-  - Ten-minute `tax-cache.json` cache with a forced refresh button and stale
-    fallback.
-- `GET /api/taxes` with `range`, `kind`, and `refresh` parameters.
-- Classification from `tax_id` and bank-record notes (`#deposit`, `#ignore`).
-- Tax aggregation tests.
-
-### Changed
-
-- Data directory now also contains `tax-cache.json` (gitignored).
-
 ## 2.6.2 — 2026-12-07
 
 ### Changed

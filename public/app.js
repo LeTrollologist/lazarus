@@ -13,20 +13,6 @@
     { token: '\\(alliance_url)', label: 'Alliance link' },
   ];
 
-  const TAX_RESOURCES = [
-    'money', 'food', 'coal', 'oil', 'uranium', 'lead', 'iron',
-    'bauxite', 'gasoline', 'munitions', 'steel', 'aluminum',
-  ];
-  const TAX_LABELS = {
-    money: 'Cash', food: 'Food', coal: 'Coal', oil: 'Oil', uranium: 'Uranium',
-    lead: 'Lead', iron: 'Iron', bauxite: 'Bauxite', gasoline: 'Gasoline',
-    munitions: 'Munitions', steel: 'Steel', aluminum: 'Aluminum',
-  };
-  const TAX_COLORS = [
-    '#ff6b1a', '#8fe3b0', '#7fb4ff', '#ffd166', '#ff8a47', '#c99bff',
-    '#69d2c8', '#e8edf2', '#b8c2cf', '#ff5a3c', '#9b8cff', '#7bd389',
-  ];
-
   const LOCK_BLOCK = /<lock\b[^>]*>[\s\S]*?<\/lock\s*>/gi;
 
   const countLocks = (text) => (text.match(/<lock\b/gi) || []).length;
@@ -53,14 +39,6 @@
     templates: [],
     editorMode: 'single',
     activeTemplate: 0,
-    tax: {
-      data: null,
-      selected: new Set(),
-      range: '30d',
-      kind: 'all',
-      chart: 'cash',
-      loading: false,
-    },
   };
 
   /* ── helpers ─────────────────────────────────────────────────────────── */
@@ -248,7 +226,6 @@
     bindViewActions();
     bindComposer();
     bindSettings();
-    bindTaxes();
     bindSetup();
     buildTokenRow();
 
@@ -263,7 +240,7 @@
     if (!state.config?.hasApiKey) openSetup();
 
     const initial = location.hash.replace('#', '');
-    if (['console', 'composer', 'telemetry', 'taxes', 'transmissions', 'settings'].includes(initial)) {
+    if (['console', 'composer', 'telemetry', 'transmissions', 'settings'].includes(initial)) {
       showView(initial);
     }
 
@@ -305,7 +282,6 @@
     });
 
     if (view === 'telemetry') loadCampaigns().catch((error) => toast(error.message, 'error'));
-    if (view === 'taxes') loadTaxes().catch((error) => toast(error.message, 'error'));
     if (view === 'composer') schedulePreview();
   }
 
@@ -1001,350 +977,6 @@
     $('#previewMeta').textContent = countLocks($('#messageHtml').value) > 0 ?
       'review notes · not sent' :
       trackingLabel();
-  }
-
-  /* ── taxes ───────────────────────────────────────────────────────────── */
-
-  const fmtMoney = (value) => `$${fmtNumber(Math.round(Number(value) || 0))}`;
-
-  const fmtQty = (value) => {
-    const number = Number(value) || 0;
-    return number.toLocaleString('en-US', {
-      maximumFractionDigits: Number.isInteger(number) ? 0 : 2,
-    });
-  };
-
-  const compactNumber = (value) => {
-    const number = Number(value) || 0;
-    if (Math.abs(number) >= 1e9) return `${(number / 1e9).toFixed(1)}B`;
-    if (Math.abs(number) >= 1e6) return `${(number / 1e6).toFixed(1)}M`;
-    if (Math.abs(number) >= 1e3) return `${(number / 1e3).toFixed(0)}K`;
-    return `${Math.round(number)}`;
-  };
-
-  const taxDayLabel = (date) => new Date(`${date}T12:00:00`).toLocaleDateString([], {
-    month: 'short', day: 'numeric',
-  });
-
-  function bindTaxes() {
-    $('#taxRefreshBtn').addEventListener('click', () => loadTaxes(true));
-
-    $('#taxRange').addEventListener('change', () => {
-      state.tax.range = $('#taxRange').value;
-      loadTaxes();
-    });
-
-    $('#taxKind').addEventListener('change', () => {
-      state.tax.kind = $('#taxKind').value;
-      loadTaxes();
-    });
-
-    $('#taxChartType').addEventListener('change', () => {
-      state.tax.chart = $('#taxChartType').value;
-      renderTaxChart();
-    });
-
-    $('#taxMemberTable').addEventListener('change', (event) => {
-      const input = event.target.closest('[data-tax-member]');
-      if (!input) return;
-
-      if (input.checked) state.tax.selected.add(input.dataset.taxMember);
-      else state.tax.selected.delete(input.dataset.taxMember);
-
-      $('#taxMemberMeta').textContent =
-        `${state.tax.selected.size} / ${state.tax.data?.byMember.length || 0} selected`;
-      renderTaxChart();
-    });
-  }
-
-  async function loadTaxes(force = false) {
-    if (state.tax.loading) return;
-
-    state.tax.loading = true;
-    const button = $('#taxRefreshBtn');
-    button.disabled = true;
-    button.textContent = 'Loading…';
-
-    try {
-      const query = `?range=${encodeURIComponent(state.tax.range)}` +
-        `&kind=${encodeURIComponent(state.tax.kind)}` +
-        (force ? '&refresh=1' : '');
-      const data = await api(`/api/taxes${query}`);
-      state.tax.data = data;
-
-      const valid = new Set((data.byMember || []).map((member) => String(member.id)));
-      state.tax.selected = new Set(
-          [...state.tax.selected].filter((id) => valid.has(id)),
-      );
-      if (state.tax.selected.size === 0) {
-        for (const id of valid) state.tax.selected.add(id);
-      }
-
-      $('#taxError').classList.add('hidden');
-      $('#taxError').textContent = '';
-      renderTaxes();
-    } catch (error) {
-      $('#taxError').classList.remove('hidden');
-      $('#taxError').textContent = error.message;
-      toast(error.message, 'error');
-    } finally {
-      state.tax.loading = false;
-      button.disabled = false;
-      button.textContent = 'Refresh from API';
-    }
-  }
-
-  function renderTaxes() {
-    const data = state.tax.data;
-    if (!data) return;
-
-    const rangeLabel = data.range === '24h' ? 'today' :
-      (data.range === '7d' ? 'last 7 days' : 'last 30 days');
-
-    $('#taxCash').textContent = fmtMoney(data.summary.cash);
-    $('#taxCashSub').textContent = `${data.summary.count} bank record(s) · ${rangeLabel}.`;
-    $('#taxRecords').textContent = fmtNumber(data.summary.count);
-    $('#taxRecordsSub').textContent = data.kind === 'all' ?
-      'Taxes, deposits, and other bank records.' :
-      `${data.kind} records only.`;
-    $('#taxMembers').textContent = fmtNumber(data.summary.members);
-    $('#taxKinds').textContent = `${fmtNumber(data.summary.taxes)} / ${fmtNumber(data.summary.deposits)}`;
-    $('#taxKindsSub').textContent = `${fmtNumber(data.summary.other)} other · tax-id or note classified.`;
-    $('#taxWindow').textContent = `Cerberus (${data.allianceId || '—'}) · ${rangeLabel}`;
-    $('#taxMeta').textContent = data.stale ?
-      'Stale cache' :
-      `Updated ${fmtTime(data.fetchedAt)}`;
-
-    if (data.error) {
-      $('#taxError').classList.remove('hidden');
-      $('#taxError').textContent = data.error;
-    }
-
-    renderTaxMembers();
-    renderTaxChart();
-    renderTaxResources();
-    renderTaxRecords();
-  }
-
-  function renderTaxMembers() {
-    const data = state.tax.data;
-    const members = data?.byMember || [];
-    $('#taxMemberMeta').textContent =
-      `${state.tax.selected.size} / ${members.length} selected`;
-
-    if (members.length === 0) {
-      $('#taxMemberTable').innerHTML = emptyState(
-          'No members in range',
-          'Incoming bank records from alliance members appear here.',
-      );
-      return;
-    }
-
-    const rows = members.map((member) => `
-      <tr>
-        <td><input type="checkbox" data-tax-member="${esc(member.id)}"
-          ${state.tax.selected.has(String(member.id)) ? 'checked' : ''}
-          aria-label="Include ${esc(member.name)} in chart"></td>
-        <td class="strong">${nationLink(member.name, member.id)}
-          <div class="mono dim">${esc(member.leader || '—')}</div></td>
-        <td class="num mono">${fmtMoney(member.cash)}</td>
-        <td class="num mono">${fmtNumber(member.count)}</td>
-      </tr>`).join('');
-
-    $('#taxMemberTable').innerHTML = `
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th></th><th>Member</th><th class="num">Cash</th><th class="num">Records</th></tr></thead>
-          <tbody>${rows}</tbody>
-        </table>
-      </div>`;
-  }
-
-  function renderTaxChart() {
-    const data = state.tax.data;
-    const host = $('#taxChart');
-    const legend = $('#taxLegend');
-    if (!data) return;
-
-    const records = (data.records || [])
-        .filter((record) => state.tax.selected.has(String(record.senderId)));
-
-    const mode = state.tax.chart;
-    $('#taxChartTitle').textContent = mode === 'cash' ? 'Cash flow' : 'Resources';
-    $('#taxChartMeta').textContent = `${records.length} record(s) · selected members`;
-
-    if (records.length === 0) {
-      host.innerHTML = emptyState(
-          'Nothing to chart',
-          'Select at least one member with records in this range.',
-      );
-      legend.innerHTML = '';
-      return;
-    }
-
-    const days = new Map();
-
-    for (const record of records) {
-      const date = record.date.slice(0, 10);
-      const day = days.get(date) ?? {
-        date,
-        cash: 0,
-        resources: Object.fromEntries(TAX_RESOURCES.map((resource) => [resource, 0])),
-      };
-
-      day.cash += record.resources.money;
-      for (const resource of TAX_RESOURCES) {
-        day.resources[resource] += record.resources[resource];
-      }
-      days.set(date, day);
-    }
-
-    const ordered = [...days.values()].sort((a, b) => a.date.localeCompare(b.date));
-    let series = [];
-
-    if (mode === 'cash') {
-      series = [{
-        label: 'Cash',
-        color: TAX_COLORS[0],
-        values: ordered.map((day) => day.cash),
-      }];
-    } else {
-      const totals = TAX_RESOURCES
-          .filter((resource) => resource !== 'money')
-          .map((resource) => ({
-            resource,
-            total: ordered.reduce((sum, day) => sum + day.resources[resource], 0),
-          }))
-          .filter((entry) => entry.total > 0)
-          .sort((a, b) => b.total - a.total)
-          .slice(0, 6);
-
-      series = totals.map((entry, index) => ({
-        label: TAX_LABELS[entry.resource],
-        color: TAX_COLORS[(index + 1) % TAX_COLORS.length],
-        values: ordered.map((day) => day.resources[entry.resource]),
-      }));
-    }
-
-    if (series.length === 0) {
-      host.innerHTML = emptyState('No resource activity', 'No tax or deposit resources in this range.');
-      legend.innerHTML = '';
-      return;
-    }
-
-    const width = 820;
-    const height = 300;
-    const pad = {left: 62, right: 18, top: 18, bottom: 36};
-    const plotWidth = width - pad.left - pad.right;
-    const plotHeight = height - pad.top - pad.bottom;
-    const max = Math.max(1, ...series.flatMap((entry) => entry.values));
-    const x = (index) => ordered.length === 1 ?
-      pad.left + plotWidth / 2 :
-      pad.left + (index / (ordered.length - 1)) * plotWidth;
-    const y = (value) => pad.top + plotHeight - (value / max) * plotHeight;
-
-    let svg = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(mode)} chart">`;
-
-    for (let step = 0; step <= 4; step += 1) {
-      const value = (max / 4) * step;
-      const lineY = y(value);
-      svg += `<line x1="${pad.left}" y1="${lineY}" x2="${width - pad.right}" y2="${lineY}" class="tax-grid"/>`;
-      svg += `<text x="${pad.left - 8}" y="${lineY + 3}" text-anchor="end" class="tax-axis">` +
-        `${esc(mode === 'cash' ? `$${compactNumber(value)}` : compactNumber(value))}</text>`;
-    }
-
-    const labelStep = Math.max(1, Math.ceil(ordered.length / 8));
-    ordered.forEach((day, index) => {
-      if (index % labelStep !== 0 && index !== ordered.length - 1) return;
-      svg += `<text x="${x(index)}" y="${height - 12}" text-anchor="middle" class="tax-axis">` +
-        `${esc(taxDayLabel(day.date))}</text>`;
-    });
-
-    if (mode === 'cash') {
-      const points = series[0].values.map((value, index) => `${x(index)},${y(value)}`).join(' ');
-      svg += `<polygon points="${pad.left},${pad.top + plotHeight} ${points} ` +
-        `${x(ordered.length - 1)},${pad.top + plotHeight}" fill="rgba(255,107,26,.12)"/>`;
-      svg += `<polyline points="${points}" fill="none" stroke="${series[0].color}" stroke-width="2.5"/>`;
-    } else {
-      for (const entry of series) {
-        const points = entry.values.map((value, index) => `${x(index)},${y(value)}`).join(' ');
-        svg += `<polyline points="${points}" fill="none" stroke="${entry.color}" stroke-width="2"/>`;
-      }
-    }
-
-    series.forEach((entry) => {
-      entry.values.forEach((value, index) => {
-        if (value === 0) return;
-        const label = mode === 'cash' ? fmtMoney(value) : `${fmtQty(value)} ${entry.label}`;
-        svg += `<circle cx="${x(index)}" cy="${y(value)}" r="2.5" fill="${entry.color}">` +
-          `<title>${esc(taxDayLabel(ordered[index].date))}: ${esc(label)}</title></circle>`;
-      });
-    });
-
-    svg += '</svg>';
-    host.innerHTML = svg;
-
-    legend.innerHTML = series.map((entry) =>
-      `<span><i style="background:${entry.color}"></i>${esc(entry.label)}</span>`).join('');
-  }
-
-  function renderTaxResources() {
-    const data = state.tax.data;
-    const resources = data?.summary.resources || {};
-    const rows = TAX_RESOURCES.filter((resource) => resource !== 'money')
-        .map((resource) => `
-          <tr>
-            <td>${esc(TAX_LABELS[resource])}</td>
-            <td class="num mono">${fmtQty(resources[resource])}</td>
-          </tr>`).join('');
-
-    $('#taxResourceTable').innerHTML = `
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Resource</th><th class="num">Collected</th></tr></thead>
-          <tbody>${rows}</tbody>
-        </table>
-      </div>`;
-  }
-
-  function renderTaxRecords() {
-    const data = state.tax.data;
-    const records = (data?.records || []).slice(0, 120);
-    $('#taxRecordMeta').textContent = `${data?.summary.count || 0} record(s)`;
-
-    if (records.length === 0) {
-      $('#taxRecordTable').innerHTML = emptyState(
-          'No bank records',
-          'Nothing was collected from members in this range.',
-      );
-      return;
-    }
-
-    const rows = records.map((record) => {
-      const kindClass = record.kind === 'tax' ? 'is-ok' : 'is-dim';
-      const resourceText = TAX_RESOURCES
-          .filter((resource) => resource !== 'money' && record.resources[resource] > 0)
-          .map((resource) => `${fmtQty(record.resources[resource])} ${TAX_LABELS[resource]}`)
-          .join(' · ') || '—';
-
-      return `
-        <tr>
-          <td class="mono dim">${fmtDay(record.timestamp)} ${fmtTime(record.timestamp)}</td>
-          <td class="strong">${nationLink(record.senderName, record.senderId)}</td>
-          <td><span class="chip ${kindClass}">${esc(record.kind)}</span></td>
-          <td class="num mono">${record.resources.money > 0 ? fmtMoney(record.resources.money) : '—'}</td>
-          <td class="dim" title="${esc(record.note)}">${esc(resourceText)}</td>
-          <td class="mono dim">${esc(record.note || '—')}</td>
-        </tr>`;
-    }).join('');
-
-    $('#taxRecordTable').innerHTML = `
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>When</th><th>Member</th><th>Kind</th><th class="num">Cash</th><th>Resources</th><th>Note</th></tr></thead>
-          <tbody>${rows}</tbody>
-        </table>
-      </div>`;
   }
 
   /* ── telemetry ───────────────────────────────────────────────────────── */
